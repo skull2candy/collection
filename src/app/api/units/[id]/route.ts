@@ -89,6 +89,16 @@ const patchUnitSchema = z.object({
       maintenance_rate_paise: z.number().int().min(0),
       electricity_eligible: z.boolean(),
       electricity_rate_paise: z.number().int().min(0),
+      free_electricity_units: z.number().int().min(0).default(0),
+      electricity_slabs_json: z
+        .array(
+          z.object({
+            upToUnits: z.number().int().positive().nullable(),
+            ratePaise: z.number().int().min(0),
+          })
+        )
+        .nullable()
+        .optional(),
       due_day: z.number().int().min(1).max(28).nullable().optional(),
       late_penalty_per_day_paise: z.number().int().min(0).optional(),
     })

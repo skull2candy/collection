@@ -56,6 +56,9 @@ export function UnitProfileClient({
   const [elecRateRupees, setElecRateRupees] = useState<string>(
     String((setupRaw?.electricity_rate_paise ?? 1000) / 100)
   );
+  const [freeElecUnits, setFreeElecUnits] = useState<string>(
+    String(setupRaw?.free_electricity_units ?? 0)
+  );
 
   const [savingSetup, setSavingSetup] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -113,6 +116,7 @@ export function UnitProfileClient({
           maintenance_rate_paise: Math.round(Number(maintRupees || 0) * 100),
           electricity_eligible: elecEligible,
           electricity_rate_paise: Math.round(Number(elecRateRupees || 0) * 100),
+          free_electricity_units: Math.max(0, Math.round(Number(freeElecUnits || 0))),
         },
       }),
     });
@@ -302,7 +306,7 @@ export function UnitProfileClient({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
                 Monthly Maintenance (₹)
@@ -327,7 +331,27 @@ export function UnitProfileClient({
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               />
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Free Units Slab (0 = none)
+              </label>
+              <input
+                type="number"
+                min={0}
+                disabled={!canEditSetup}
+                value={freeElecUnits}
+                onChange={(e) => setFreeElecUnits(e.target.value)}
+                placeholder="e.g. 200"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
           </div>
+          {Number(freeElecUnits || 0) > 0 && (
+            <p className="text-[11px] text-emerald-700 font-medium">
+              First {freeElecUnits} units are free; units above {freeElecUnits} will be billed at ₹
+              {elecRateRupees || 0}/unit.
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>

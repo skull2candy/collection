@@ -14,6 +14,7 @@ const generateBillSchema = z.object({
   electricityWaived: z.boolean().default(false),
   waiverReason: z.string().trim().optional(),
   adjustmentPaise: z.number().int().default(0),
+  freeUnitsOverride: z.number().int().min(0).nullable().optional(),
   billKind: z.enum(["regular", "supplementary", "reissue"]).default("regular"),
   correctionReason: z.string().trim().optional(),
 });
@@ -55,6 +56,11 @@ export async function POST(request: Request) {
     const maintenanceRatePaise = setup?.maintenance_rate_paise ?? building.default_maintenance_rate_paise;
     const electricityEligible = setup?.electricity_eligible ?? true;
     const electricityRatePaise = setup?.electricity_rate_paise ?? building.default_electricity_rate_paise;
+    const freeElectricityUnits =
+      body.freeUnitsOverride !== undefined && body.freeUnitsOverride !== null
+        ? body.freeUnitsOverride
+        : (setup?.free_electricity_units ?? 0);
+    const electricitySlabs = setup?.electricity_slabs_json ?? null;
 
     if (
       electricityEligible &&
@@ -81,6 +87,8 @@ export async function POST(request: Request) {
       maintenanceRatePaise,
       electricityEligible,
       electricityRatePaise,
+      freeElectricityUnits,
+      electricitySlabs: body.freeUnitsOverride !== undefined && body.freeUnitsOverride !== null ? null : electricitySlabs,
       pastReading: electricityEligible ? pastReading : null,
       currentReading: body.currentReading ?? null,
       meterResetConfirmed: body.meterResetConfirmed,
@@ -116,6 +124,9 @@ export async function POST(request: Request) {
       p_actor_id: auth.profile.id,
       p_bill_kind: body.billKind,
       p_correction_reason: body.correctionReason ?? null,
+      p_free_units_applied: draft.freeUnitsApplied,
+      p_chargeable_units: draft.chargeableUnits,
+      p_slab_breakdown_json: draft.slabBreakdown.length > 0 ? draft.slabBreakdown : null,
     });
 
     if (rpcErr || !rpcResult || !rpcResult[0]) {

@@ -21,6 +21,8 @@ export interface GeneratedBillListItem {
   past_reading: number | null;
   current_reading: number | null;
   units_consumed: number | null;
+  free_units_applied?: number;
+  chargeable_units?: number | null;
   electricity_rate_paise: number;
   electricity_amount_paise: number;
   maintenance_amount_paise: number;
@@ -137,6 +139,8 @@ export function BillsListClient({
       pastReading: b.past_reading,
       currentReading: b.current_reading,
       unitsConsumed: b.units_consumed,
+      freeUnitsApplied: Number(b.free_units_applied ?? 0),
+      chargeableUnits: b.chargeable_units,
       electricityRatePaise: Number(b.electricity_rate_paise ?? 0),
       electricityAmountPaise: Number(b.electricity_amount_paise ?? 0),
       maintenanceAmountPaise: Number(b.maintenance_amount_paise ?? 0),

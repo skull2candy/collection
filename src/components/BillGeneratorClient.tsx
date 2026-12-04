@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, FileText, Gauge, Zap } from "lucide-react";
 import { currentPeriodIST } from "@/lib/dates";
 import { formatINR, rupeesToPaise } from "@/lib/money";
-import { computeBillDraft } from "@/lib/services/billingService";
+import { computeBillDraft, type ElectricitySlabTier } from "@/lib/services/billingService";
 import type { BillingMode } from "@/types/domain";
 
 interface UnitRecord {
@@ -30,6 +30,8 @@ interface UnitRecord {
         maintenance_rate_paise: number;
         electricity_eligible: boolean;
         electricity_rate_paise: number;
+        free_electricity_units?: number;
+        electricity_slabs_json?: ElectricitySlabTier[] | null;
       }>
     | {
         billing_mode: BillingMode;
@@ -37,6 +39,8 @@ interface UnitRecord {
         maintenance_rate_paise: number;
         electricity_eligible: boolean;
         electricity_rate_paise: number;
+        free_electricity_units?: number;
+        electricity_slabs_json?: ElectricitySlabTier[] | null;
       }
     | null;
   occupancies?: Array<{
@@ -76,6 +80,7 @@ export function BillGeneratorClient({
   const [electricityWaived, setElectricityWaived] = useState(false);
   const [waiverReason, setWaiverReason] = useState("");
   const [adjustmentRupees, setAdjustmentRupees] = useState("0");
+  const [freeUnitsOverrideInput, setFreeUnitsOverrideInput] = useState<string>("");
   const [unresolvedOpeningPaise, setUnresolvedOpeningPaise] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +132,8 @@ export function BillGeneratorClient({
       electricityEligible: s?.electricity_eligible ?? true,
       electricityRatePaise:
         s?.electricity_rate_paise ?? selectedUnit.building.default_electricity_rate_paise,
+      freeElectricityUnits: s?.free_electricity_units ?? 0,
+      electricitySlabs: s?.electricity_slabs_json ?? null,
     };
   }, [selectedUnit]);
 
@@ -149,12 +156,19 @@ export function BillGeneratorClient({
     } catch {
       adjPaise = 0;
     }
+    const hasOverride = freeUnitsOverrideInput.trim() !== "";
+    const effectiveFreeUnits = hasOverride
+      ? Math.max(0, Number(freeUnitsOverrideInput.trim()) || 0)
+      : setup.freeElectricityUnits;
+
     return computeBillDraft({
       billingMode: setup.billingMode,
       maintenanceEligible: setup.maintenanceEligible,
       maintenanceRatePaise: setup.maintenanceRatePaise,
       electricityEligible: setup.electricityEligible,
       electricityRatePaise: setup.electricityRatePaise,
+      freeElectricityUnits: effectiveFreeUnits,
+      electricitySlabs: hasOverride ? null : setup.electricitySlabs,
       pastReading: setup.electricityEligible ? (selectedUnit.last_approved_reading ?? 0) : null,
       currentReading: Number.isFinite(parsedCurrentReading) ? parsedCurrentReading : null,
       meterResetConfirmed,
@@ -167,6 +181,7 @@ export function BillGeneratorClient({
     selectedUnit,
     setup,
     parsedCurrentReading,
+    freeUnitsOverrideInput,
     meterResetConfirmed,
     maintenanceWaived,
     electricityWaived,
@@ -209,6 +224,10 @@ export function BillGeneratorClient({
           electricityWaived,
           waiverReason: waiverReason.trim() || undefined,
           adjustmentPaise: adjPaise,
+          freeUnitsOverride:
+            freeUnitsOverrideInput.trim() !== ""
+              ? Math.max(0, Number(freeUnitsOverrideInput.trim()) || 0)
+              : null,
           billKind: "regular",
         }),
       });
@@ -363,6 +382,19 @@ export function BillGeneratorClient({
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-lg font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:opacity-50"
                   />
                   <div className="flex flex-col justify-center gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                        Free Units Slab (default: {setup.freeElectricityUnits} units free)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={freeUnitsOverrideInput}
+                        onChange={(e) => setFreeUnitsOverrideInput(e.target.value)}
+                        placeholder={`${setup.freeElectricityUnits} (leave blank for unit default)`}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
                     <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
@@ -455,6 +487,11 @@ export function BillGeneratorClient({
               <p className="text-lg font-bold mt-0.5">
                 {draft.unitsConsumed !== null ? draft.unitsConsumed : "—"}
               </p>
+              {draft.freeUnitsApplied > 0 && (
+                <p className="text-[11px] text-emerald-300 mt-0.5">
+                  Free: {draft.freeUnitsApplied} • Chg: {draft.chargeableUnits ?? 0}
+                </p>
+              )}
             </div>
             <div className="bg-slate-800/70 rounded-xl p-3">
               <p className="text-xs text-slate-400">Electricity</p>

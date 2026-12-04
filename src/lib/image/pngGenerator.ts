@@ -187,9 +187,14 @@ export async function renderBillPngBlob(input: BillPdfInput): Promise<Blob> {
     drawRoundedRect(ctx, margin, y, contentW, 82, 14, "#EFF6FF", "#BFDBFE", 2);
     ctx.fillStyle = "#1E293B";
     ctx.font = `600 22px ${FONT_FAMILY}`;
+    const totalUnits = input.unitsConsumed ?? (input.currentReading! - input.pastReading!);
+    const freeUnits = input.freeUnitsApplied ?? 0;
+    const chgUnits = input.chargeableUnits ?? Math.max(0, totalUnits - freeUnits);
     const meterText =
       input.pastReading !== null && input.currentReading !== null
-        ? `Previous: ${input.pastReading}   |   Current: ${input.currentReading}   |   Units: ${input.unitsConsumed ?? input.currentReading - input.pastReading}   |   Rate: ${formatINR(input.electricityRatePaise)}/unit`
+        ? freeUnits > 0
+          ? `Prev: ${input.pastReading} | Curr: ${input.currentReading} | Used: ${totalUnits} (Free: ${freeUnits}, Chg: ${chgUnits}) | ${formatINR(input.electricityRatePaise)}/u`
+          : `Previous: ${input.pastReading}   |   Current: ${input.currentReading}   |   Units: ${totalUnits}   |   Rate: ${formatINR(input.electricityRatePaise)}/unit`
         : `Meter Note: ${input.meterNote ?? "No reading required"}`;
     ctx.fillText(meterText, margin + 24, y + 50);
     y += 112;

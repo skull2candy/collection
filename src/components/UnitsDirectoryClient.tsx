@@ -21,6 +21,7 @@ interface UnitListItem {
         maintenance_rate_paise: number;
         electricity_eligible: boolean;
         electricity_rate_paise: number;
+        free_electricity_units?: number;
       }>
     | {
         billing_mode: string;
@@ -28,6 +29,7 @@ interface UnitListItem {
         maintenance_rate_paise: number;
         electricity_eligible: boolean;
         electricity_rate_paise: number;
+        free_electricity_units?: number;
       }
     | null;
   occupancies: Array<{
@@ -60,6 +62,7 @@ export function UnitsDirectoryClient({
   >("combined");
   const [newMaintRupees, setNewMaintRupees] = useState("2000");
   const [newElecRateRupees, setNewElecRateRupees] = useState("10");
+  const [newFreeElecUnits, setNewFreeElecUnits] = useState("0");
   const [newIsVacant, setNewIsVacant] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +103,7 @@ export function UnitsDirectoryClient({
         electricity_eligible:
           newBillingMode !== "maintenance_only" && newBillingMode !== "waived",
         electricity_rate_paise: Math.round(Number(newElecRateRupees || 0) * 100),
+        free_electricity_units: Math.max(0, Math.round(Number(newFreeElecUnits || 0))),
       }),
     });
     const data = await res.json();
@@ -211,6 +215,9 @@ export function UnitsDirectoryClient({
                     {setup?.maintenance_eligible
                       ? ` • Maint ${formatINR(setup.maintenance_rate_paise)}`
                       : " • No Maint"}
+                    {(setup?.free_electricity_units ?? 0) > 0
+                      ? ` • ${setup?.free_electricity_units} free units`
+                      : ""}
                   </p>
                   <p>
                     Last Meter Reading:{" "}
@@ -355,6 +362,19 @@ export function UnitsDirectoryClient({
                   className="w-full px-2 py-2 rounded-lg border border-slate-300 text-xs"
                 />
               </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Free Electricity Units Slab (0 = no free slab)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={newFreeElecUnits}
+                onChange={(e) => setNewFreeElecUnits(e.target.value)}
+                placeholder="e.g. 200"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
             </div>
             <label className="flex items-center gap-2 text-xs text-slate-700">
               <input

@@ -52,6 +52,14 @@ export interface BillPdfInput {
   pastReading: number | null;
   currentReading: number | null;
   unitsConsumed: number | null;
+  freeUnitsApplied?: number;
+  chargeableUnits?: number | null;
+  slabBreakdown?: Array<{
+    label: string;
+    units: number;
+    ratePaise: number;
+    amountPaise: number;
+  }> | null;
   electricityRatePaise: number;
   electricityAmountPaise: number;
   maintenanceAmountPaise: number;
@@ -166,9 +174,14 @@ export async function generateBillPdf(input: BillPdfInput): Promise<Uint8Array> 
       borderColor: rgb(0.84, 0.87, 0.91),
       borderWidth: 0.75,
     });
+    const totalUnits = input.unitsConsumed ?? input.currentReading! - input.pastReading!;
+    const freeUnits = input.freeUnitsApplied ?? 0;
+    const chgUnits = input.chargeableUnits ?? Math.max(0, totalUnits - freeUnits);
     const meterSummary =
       input.pastReading !== null && input.currentReading !== null
-        ? `Previous: ${input.pastReading}   |   Current: ${input.currentReading}   |   Units: ${input.unitsConsumed ?? input.currentReading - input.pastReading}   |   Rate: ${formatPdfINR(input.electricityRatePaise)}/unit`
+        ? freeUnits > 0
+          ? `Prev: ${input.pastReading} | Curr: ${input.currentReading} | Used: ${totalUnits} (Free: ${freeUnits}, Chg: ${chgUnits}) | ${formatPdfINR(input.electricityRatePaise)}/unit`
+          : `Previous: ${input.pastReading}   |   Current: ${input.currentReading}   |   Units: ${totalUnits}   |   Rate: ${formatPdfINR(input.electricityRatePaise)}/unit`
         : `Meter Note: ${input.meterNote ?? "No reading required"}`;
     page.drawText(meterSummary, { x: margin + 12, y: y - 22, size: 10, font: fontRegular, color: rgb(0.12, 0.16, 0.22) });
     y -= 58;

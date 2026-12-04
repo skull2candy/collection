@@ -136,6 +136,9 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
       pastReading: bill.past_reading,
       currentReading: bill.current_reading,
       unitsConsumed: bill.units_consumed,
+      freeUnitsApplied: Number(bill.free_units_applied ?? 0),
+      chargeableUnits: bill.chargeable_units,
+      slabBreakdown: bill.slab_breakdown_json,
       electricityRatePaise: Number(bill.electricity_rate_paise ?? 0),
       electricityAmountPaise: Number(bill.electricity_amount_paise ?? 0),
       maintenanceAmountPaise: Number(bill.maintenance_amount_paise ?? 0),
@@ -288,6 +291,16 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
             <span>Previous: <strong>{bill.past_reading ?? "—"}</strong></span>
             <span>Current: <strong>{bill.current_reading ?? "—"}</strong></span>
             <span>Units: <strong>{bill.units_consumed ?? "—"}</strong></span>
+            {Number(bill.free_units_applied ?? 0) > 0 && (
+              <>
+                <span className="text-emerald-700">
+                  Free Slab: <strong>{bill.free_units_applied}</strong>
+                </span>
+                <span>
+                  Chargeable: <strong>{bill.chargeable_units ?? 0}</strong>
+                </span>
+              </>
+            )}
             <span>Rate: <strong>{formatINR(bill.electricity_rate_paise)}/unit</strong></span>
           </div>
         )}

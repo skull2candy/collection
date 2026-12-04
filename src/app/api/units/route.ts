@@ -50,6 +50,16 @@ const createUnitSchema = z.object({
   maintenance_rate_paise: z.number().int().min(0).default(200000),
   electricity_eligible: z.boolean().default(true),
   electricity_rate_paise: z.number().int().min(0).default(1000),
+  free_electricity_units: z.number().int().min(0).default(0),
+  electricity_slabs_json: z
+    .array(
+      z.object({
+        upToUnits: z.number().int().positive().nullable(),
+        ratePaise: z.number().int().min(0),
+      })
+    )
+    .nullable()
+    .optional(),
 });
 
 export async function POST(request: Request) {
@@ -84,6 +94,8 @@ export async function POST(request: Request) {
       maintenance_rate_paise: body.maintenance_rate_paise,
       electricity_eligible: body.electricity_eligible,
       electricity_rate_paise: body.electricity_rate_paise,
+      free_electricity_units: body.free_electricity_units,
+      electricity_slabs_json: body.electricity_slabs_json ?? null,
       updated_by: auth.profile.id,
     });
 

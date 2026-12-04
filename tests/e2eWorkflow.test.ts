@@ -5,7 +5,7 @@ import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { generateInDepthWorkbookXlsx, generateReportXlsx } from "../src/lib/excel/reportExporter";
 import { generateBillPdf, generateReceiptPdf } from "../src/lib/pdf/generators";
-import { computeBillDraft } from "../src/lib/services/billingService";
+import { calculateElectricityWithSlabs, computeBillDraft } from "../src/lib/services/billingService";
 import { buildRegularWhatsAppChatUrl, normalizeWhatsAppNumber } from "../src/lib/whatsapp";
 
 async function setupPgWithMigrations() {
@@ -28,11 +28,13 @@ async function setupPgWithMigrations() {
   const m2 = readFileSync(path.resolve("supabase/migrations/0002_rpc_and_rls.sql"), "utf8");
   const m3 = readFileSync(path.resolve("supabase/migrations/0003_seed_buildings.sql"), "utf8");
   const m4 = readFileSync(path.resolve("supabase/migrations/0004_bill_void_and_delete.sql"), "utf8");
+  const m5 = readFileSync(path.resolve("supabase/migrations/0005_electricity_free_units_slab.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
   await db.exec(m3);
   await db.exec(m4);
+  await db.exec(m5);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -303,5 +305,70 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
       [unitId]
     );
     expect(unitRestoredAgain.rows[0].last_approved_reading).toBe(1000);
+
+    // 14. Test electricity free-units slab & multi-tier slab math + DB persistence
+    const underFree = computeBillDraft({
+      billingMode: "combined",
+      maintenanceEligible: true,
+      maintenanceRatePaise: 150000,
+      electricityEligible: true,
+      electricityRatePaise: 1000,
+      freeElectricityUnits: 200,
+      pastReading: 1000,
+      currentReading: 1150,
+      maintenanceWaived: false,
+      electricityWaived: false,
+      adjustmentPaise: 0,
+      unresolvedOpeningBalancePaise: 0,
+    });
+    expect(underFree.unitsConsumed).toBe(150);
+    expect(underFree.freeUnitsApplied).toBe(150);
+    expect(underFree.chargeableUnits).toBe(0);
+    expect(underFree.electricityAmountPaise).toBe(0);
+    expect(underFree.totalCurrentPaise).toBe(150000);
+
+    const overFree = computeBillDraft({
+      billingMode: "combined",
+      maintenanceEligible: true,
+      maintenanceRatePaise: 150000,
+      electricityEligible: true,
+      electricityRatePaise: 1000,
+      freeElectricityUnits: 200,
+      pastReading: 1000,
+      currentReading: 1250,
+      maintenanceWaived: false,
+      electricityWaived: false,
+      adjustmentPaise: 0,
+      unresolvedOpeningBalancePaise: 0,
+    });
+    expect(overFree.unitsConsumed).toBe(250);
+    expect(overFree.freeUnitsApplied).toBe(200);
+    expect(overFree.chargeableUnits).toBe(50);
+    expect(overFree.electricityAmountPaise).toBe(50000);
+    expect(overFree.totalCurrentPaise).toBe(200000);
+
+    const tiered = calculateElectricityWithSlabs(300, 1000, 0, [
+      { upToUnits: 100, ratePaise: 0 },
+      { upToUnits: 250, ratePaise: 800 },
+      { upToUnits: null, ratePaise: 1000 },
+    ]);
+    expect(tiered.freeUnitsApplied).toBe(100);
+    expect(tiered.chargeableUnits).toBe(200);
+    expect(tiered.electricityAmountPaise).toBe(170000);
+
+    const slabBill = await db.query<{ bill_id: string }>(
+      `SELECT bill_id FROM public.issue_bill($1, '2027-02', 1000, 1250, 250, 1000, 50000, 150000, 0, 0, '2027-03-07', 20000, false, false, NULL, 'combined', false, NULL, $2, 'regular', NULL, 200, 50, $3::jsonb)`,
+      [unitId, adminId, JSON.stringify(overFree.slabBreakdown)]
+    );
+    const slabRow = await db.query<{
+      free_units_applied: number;
+      chargeable_units: number;
+      electricity_amount_paise: string;
+    }>(`SELECT free_units_applied, chargeable_units, electricity_amount_paise FROM bills WHERE id = $1`, [
+      slabBill.rows[0].bill_id,
+    ]);
+    expect(slabRow.rows[0].free_units_applied).toBe(200);
+    expect(slabRow.rows[0].chargeable_units).toBe(50);
+    expect(Number(slabRow.rows[0].electricity_amount_paise)).toBe(50000);
   });
 });

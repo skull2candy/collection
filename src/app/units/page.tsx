@@ -17,7 +17,7 @@ export default async function UnitsPage() {
         `
         id, building_id, unit_number, unit_type, is_vacant, last_approved_reading,
         building:buildings(id, name, code),
-        billing_setup:unit_billing_setups(billing_mode, maintenance_eligible, maintenance_rate_paise, electricity_eligible, electricity_rate_paise),
+        billing_setup:unit_billing_setups(billing_mode, maintenance_eligible, maintenance_rate_paise, electricity_eligible, electricity_rate_paise, free_electricity_units),
         occupancies:unit_occupancies(role, is_current, is_bill_recipient, contact:contacts(full_name, whatsapp_number))
       `
       )
