@@ -47,6 +47,17 @@ function deriveInitialSetup(buildingCode: BuildingCode, entry: ParsedImportEntry
       late_penalty_per_day_paise: 20000,
     };
   }
+  if (buildingCode === "B_SQUARE") {
+    return {
+      billing_mode: entry.classification === "combined" ? "combined" : "maintenance_only",
+      maintenance_eligible: true,
+      maintenance_rate_paise: 200000,
+      electricity_eligible: entry.classification === "combined",
+      electricity_rate_paise: entry.ratePaise ?? 1000,
+      due_day: 7,
+      late_penalty_per_day_paise: 20000,
+    };
+  }
   // LONDON_3: Keep TF-1 electricity configurable even though Nov 2026 was maintenance_only
   return {
     billing_mode: "combined",

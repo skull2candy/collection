@@ -12,7 +12,7 @@ export type VerificationStatus = "unverified" | "verified" | "disputed";
 export type ImportLayout = "row_register" | "invoice_block";
 export type ImportResolutionStatus = "ready" | "needs_review" | "resolved" | "skipped";
 
-export type BuildingCode = "KAILASHA" | "RYHAN_C" | "SQUARE_A" | "LONDON_3";
+export type BuildingCode = "KAILASHA" | "RYHAN_C" | "SQUARE_A" | "LONDON_3" | "B_SQUARE";
 
 export interface ValidationMessage {
   level: "error" | "warning" | "info";

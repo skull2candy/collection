@@ -30,6 +30,7 @@ async function setupPgWithMigrations() {
   const m4 = readFileSync(path.resolve("supabase/migrations/0004_bill_void_and_delete.sql"), "utf8");
   const m5 = readFileSync(path.resolve("supabase/migrations/0005_electricity_free_units_slab.sql"), "utf8");
   const m6 = readFileSync(path.resolve("supabase/migrations/0006_edit_bill.sql"), "utf8");
+  const m7 = readFileSync(path.resolve("supabase/migrations/0007_seed_b_square.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
@@ -37,6 +38,7 @@ async function setupPgWithMigrations() {
   await db.exec(m4);
   await db.exec(m5);
   await db.exec(m6);
+  await db.exec(m7);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -53,9 +55,18 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
   it("runs production Postgres migrations, issues ₹1,500 maint + ₹1,160 elec invoice, collects ₹1,500 maint leaving ₹1,160 elec, and generates PDF & XLSX", async () => {
     const { db, adminId } = await setupPgWithMigrations();
 
-    // 1. Verify 4 buildings seeded
+    // 1. Verify 5 buildings seeded (including B_SQUARE with 19 units)
     const bldRes = await db.query<{ id: string; code: string }>(`SELECT id, code FROM buildings ORDER BY code`);
-    expect(bldRes.rows.map((r) => r.code)).toEqual(["KAILASHA", "LONDON_3", "RYHAN_C", "SQUARE_A"]);
+    expect(bldRes.rows.map((r) => r.code)).toEqual(["B_SQUARE", "KAILASHA", "LONDON_3", "RYHAN_C", "SQUARE_A"]);
+    const bSquareId = bldRes.rows.find((r) => r.code === "B_SQUARE")!.id;
+    const bSqUnits = await db.query<{ unit_number: string }>(`SELECT unit_number FROM units WHERE building_id = $1`, [bSquareId]);
+    expect(bSqUnits.rows.length).toBe(19);
+    const bSq5th3 = await db.query<{ status: string; has_arithmetic_mismatch: boolean }>(
+      `SELECT b.status, b.has_arithmetic_mismatch FROM bills b JOIN units u ON u.id = b.unit_id WHERE b.building_id = $1 AND u.unit_number = '5th3'`,
+      [bSquareId]
+    );
+    expect(bSq5th3.rows[0].status).toBe("needs_review");
+    expect(bSq5th3.rows[0].has_arithmetic_mismatch).toBe(true);
     const squareAId = bldRes.rows.find((r) => r.code === "SQUARE_A")!.id;
 
     // 2. Create unit & ongoing billing setup (₹1,500 maint, ₹8/unit elec)

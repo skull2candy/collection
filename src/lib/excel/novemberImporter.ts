@@ -111,8 +111,8 @@ export function normalizeUnitLabel(buildingCode: BuildingCode, raw: string | nul
     return { normalized: "4th,4,5", unitTypeHint: "combined" };
   }
 
-  // Normalize UG/FF/SF/TF with canonical hyphen e.g. Ug-1 -> UG-1, ff5 -> FF-5, tf-4 -> TF-4
-  const floorPrefixMatch = trimmed.match(/^(ug|ff|sf|tf)\s*-?\s*(\d+)$/i);
+  // Normalize GF/UG/FF/SF/TF with canonical hyphen e.g. Ug-1 -> UG-1, ff5 -> FF-5, tf-4 -> TF-4
+  const floorPrefixMatch = trimmed.match(/^(gf|ug|ff|sf|tf)\s*-?\s*(\d+)$/i);
   if (floorPrefixMatch) {
     return {
       normalized: `${floorPrefixMatch[1].toUpperCase()}-${floorPrefixMatch[2]}`,
@@ -171,6 +171,16 @@ function detectWorkbookTarget(fileName: string, sheetNames: string[]): {
     return {
       buildingCode: "LONDON_3",
       buildingName: "London 3",
+      targetSheet: sheet,
+      layoutType: "invoice_block",
+    };
+  }
+  if (lowerName.includes("b square") || lowerName.includes("bsquare")) {
+    const sheet =
+      sheetNames.find((s) => /nov/i.test(s)) ?? sheetNames[0] ?? "Nov 26";
+    return {
+      buildingCode: "B_SQUARE",
+      buildingName: "B Square",
       targetSheet: sheet,
       layoutType: "invoice_block",
     };
@@ -841,12 +851,13 @@ export async function parseNovemberWorkbooks(
     }
   }
 
-  // Sort consistently: Kailasha, Ryhan, Square A, London 3
+  // Sort consistently: Kailasha, Ryhan, Square A, London 3, B Square
   const order: Record<BuildingCode, number> = {
     KAILASHA: 1,
     RYHAN_C: 2,
     SQUARE_A: 3,
     LONDON_3: 4,
+    B_SQUARE: 5,
   };
   buildings.sort((a, b) => order[a.buildingCode] - order[b.buildingCode]);
 
