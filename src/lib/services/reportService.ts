@@ -1,0 +1,524 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ReportExportPayload } from "@/lib/excel/reportExporter";
+
+export type ReportType =
+  | "building_summary"
+  | "flat_ledger"
+  | "daily_collections"
+  | "collector_summary"
+  | "outstanding_dues";
+
+export interface ReportFilters {
+  billPeriod?: string;
+  buildingId?: string;
+  unitId?: string;
+  fromDate?: string;
+  toDate?: string;
+  collectorName?: string;
+  paymentMode?: string;
+}
+
+export async function fetchDashboardAndReports(
+  supabase: SupabaseClient,
+  filters: ReportFilters
+) {
+  let billsQuery = supabase
+    .from("bills")
+    .select(
+      "*, building:buildings(id, code, name), unit:units(id, unit_number, unit_type, is_vacant)"
+    )
+    .neq("status", "void")
+    .order("billing_period", { ascending: false });
+
+  if (filters.billPeriod) billsQuery = billsQuery.eq("billing_period", filters.billPeriod);
+  if (filters.buildingId) billsQuery = billsQuery.eq("building_id", filters.buildingId);
+  if (filters.unitId) billsQuery = billsQuery.eq("unit_id", filters.unitId);
+
+  let openingsQuery = supabase
+    .from("opening_balances")
+    .select("*, building:buildings(id, code, name), unit:units(id, unit_number)");
+  if (filters.buildingId) openingsQuery = openingsQuery.eq("building_id", filters.buildingId);
+  if (filters.unitId) openingsQuery = openingsQuery.eq("unit_id", filters.unitId);
+
+  let colQuery = supabase
+    .from("collections")
+    .select(
+      `
+      *,
+      building:buildings(id, code, name),
+      unit:units(id, unit_number),
+      allocations:collection_allocations(charge_head, amount_paise, bill_id, opening_balance_id)
+    `
+    )
+    .eq("status", "posted")
+    .order("collection_date", { ascending: false });
+
+  if (filters.buildingId) colQuery = colQuery.eq("building_id", filters.buildingId);
+  if (filters.unitId) colQuery = colQuery.eq("unit_id", filters.unitId);
+  if (filters.fromDate) colQuery = colQuery.gte("collection_date", filters.fromDate);
+  if (filters.toDate) colQuery = colQuery.lte("collection_date", filters.toDate);
+  if (filters.paymentMode) colQuery = colQuery.eq("payment_mode", filters.paymentMode);
+  if (filters.collectorName) colQuery = colQuery.ilike("collected_by_name", `%${filters.collectorName}%`);
+
+  const [{ data: buildings }, { data: bills }, { data: openings }, { data: collections }] =
+    await Promise.all([
+      supabase.from("buildings").select("id, code, name").order("name"),
+      billsQuery,
+      openingsQuery,
+      colQuery,
+    ]);
+
+  const billRows = bills ?? [];
+  const openingRows = openings ?? [];
+  const colRows = collections ?? [];
+
+  // Dashboard Summary Cards
+  let billedMaintenancePaise = 0;
+  let billedElectricityPaise = 0;
+  let billedAdjustmentPaise = 0;
+  let confirmedMaintDuePaise = 0;
+  let confirmedElecDuePaise = 0;
+  let confirmedAdjDuePaise = 0;
+  let unreconciledImportedPaise = 0;
+
+  for (const b of billRows) {
+    const maint = Number(b.maintenance_amount_paise);
+    const elec = Number(b.electricity_amount_paise);
+    const adj = Number(b.adjustment_amount_paise);
+    const maintRem = Math.max(0, maint - Number(b.maintenance_paid_paise));
+    const elecRem = Math.max(0, elec - Number(b.electricity_paid_paise));
+    const adjRem = Math.max(0, adj - Number(b.adjustment_paid_paise));
+
+    billedMaintenancePaise += maint;
+    billedElectricityPaise += elec;
+    billedAdjustmentPaise += adj;
+
+    if (b.receipt_verification_status === "unverified") {
+      unreconciledImportedPaise += maintRem + elecRem + adjRem;
+    } else {
+      confirmedMaintDuePaise += maintRem;
+      confirmedElecDuePaise += elecRem;
+      confirmedAdjDuePaise += adjRem;
+    }
+  }
+
+  for (const ob of openingRows) {
+    const rem = Math.max(0, Number(ob.amount_paise) - Number(ob.paid_paise));
+    if (ob.verification_status === "unverified") {
+      unreconciledImportedPaise += rem;
+    } else {
+      confirmedAdjDuePaise += rem;
+    }
+  }
+
+  let collectedMaintenancePaise = 0;
+  let collectedElectricityPaise = 0;
+  let collectedOtherPaise = 0;
+
+  for (const c of colRows) {
+    for (const a of (c.allocations ?? []) as Array<{ charge_head: string; amount_paise: number }>) {
+      const amt = Number(a.amount_paise);
+      if (a.charge_head === "maintenance") collectedMaintenancePaise += amt;
+      else if (a.charge_head === "electricity") collectedElectricityPaise += amt;
+      else collectedOtherPaise += amt;
+    }
+  }
+
+  const totalBilledPaise = billedMaintenancePaise + billedElectricityPaise + billedAdjustmentPaise;
+  const totalCollectedPaise =
+    collectedMaintenancePaise + collectedElectricityPaise + collectedOtherPaise;
+  const confirmedOutstandingPaise =
+    confirmedMaintDuePaise + confirmedElecDuePaise + confirmedAdjDuePaise;
+
+  // Monthly Billed vs Collected chart
+  const monthMap = new Map<
+    string,
+    { month: string; billedPaise: number; collectedPaise: number }
+  >();
+  for (const b of billRows) {
+    const key = b.billing_period as string;
+    const entry = monthMap.get(key) ?? { month: key, billedPaise: 0, collectedPaise: 0 };
+    entry.billedPaise += Number(b.total_current_paise);
+    monthMap.set(key, entry);
+  }
+  for (const c of colRows) {
+    const key = String(c.collection_date).slice(0, 7);
+    const entry = monthMap.get(key) ?? { month: key, billedPaise: 0, collectedPaise: 0 };
+    entry.collectedPaise += Number(c.amount_paise);
+    monthMap.set(key, entry);
+  }
+  const monthlyChart = Array.from(monthMap.values()).sort((a, b) =>
+    a.month.localeCompare(b.month)
+  );
+
+  // Building Summary & Building-wise Dues chart
+  const buildingSummaryMap = new Map<
+    string,
+    {
+      buildingId: string;
+      buildingName: string;
+      buildingCode: string;
+      billsCount: number;
+      maintenanceBilledPaise: number;
+      electricityBilledPaise: number;
+      totalBilledPaise: number;
+      maintenanceCollectedPaise: number;
+      electricityCollectedPaise: number;
+      totalCollectedPaise: number;
+      confirmedOutstandingPaise: number;
+      unreconciledImportedPaise: number;
+    }
+  >();
+
+  for (const bld of buildings ?? []) {
+    buildingSummaryMap.set(bld.id, {
+      buildingId: bld.id,
+      buildingName: bld.name,
+      buildingCode: bld.code,
+      billsCount: 0,
+      maintenanceBilledPaise: 0,
+      electricityBilledPaise: 0,
+      totalBilledPaise: 0,
+      maintenanceCollectedPaise: 0,
+      electricityCollectedPaise: 0,
+      totalCollectedPaise: 0,
+      confirmedOutstandingPaise: 0,
+      unreconciledImportedPaise: 0,
+    });
+  }
+
+  for (const b of billRows) {
+    const row = buildingSummaryMap.get(b.building_id);
+    if (!row) continue;
+    row.billsCount += 1;
+    row.maintenanceBilledPaise += Number(b.maintenance_amount_paise);
+    row.electricityBilledPaise += Number(b.electricity_amount_paise);
+    row.totalBilledPaise += Number(b.total_current_paise);
+    const rem =
+      Math.max(0, Number(b.maintenance_amount_paise) - Number(b.maintenance_paid_paise)) +
+      Math.max(0, Number(b.electricity_amount_paise) - Number(b.electricity_paid_paise)) +
+      Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
+    if (b.receipt_verification_status === "unverified") {
+      row.unreconciledImportedPaise += rem;
+    } else {
+      row.confirmedOutstandingPaise += rem;
+    }
+  }
+
+  for (const ob of openingRows) {
+    const row = buildingSummaryMap.get(ob.building_id);
+    if (!row) continue;
+    const rem = Math.max(0, Number(ob.amount_paise) - Number(ob.paid_paise));
+    if (ob.verification_status === "unverified") row.unreconciledImportedPaise += rem;
+    else row.confirmedOutstandingPaise += rem;
+  }
+
+  for (const c of colRows) {
+    const row = buildingSummaryMap.get(c.building_id);
+    if (!row) continue;
+    row.totalCollectedPaise += Number(c.amount_paise);
+    for (const a of (c.allocations ?? []) as Array<{ charge_head: string; amount_paise: number }>) {
+      if (a.charge_head === "maintenance") row.maintenanceCollectedPaise += Number(a.amount_paise);
+      if (a.charge_head === "electricity") row.electricityCollectedPaise += Number(a.amount_paise);
+    }
+  }
+
+  const buildingSummary = Array.from(buildingSummaryMap.values());
+
+  // Daily Collections report rows
+  const dailyCollections = colRows.map((c) => {
+    const allocs = (c.allocations ?? []) as Array<{ charge_head: string; amount_paise: number }>;
+    const maintPaid = allocs
+      .filter((a) => a.charge_head === "maintenance")
+      .reduce((s, a) => s + Number(a.amount_paise), 0);
+    const elecPaid = allocs
+      .filter((a) => a.charge_head === "electricity")
+      .reduce((s, a) => s + Number(a.amount_paise), 0);
+    const otherPaid = allocs
+      .filter((a) => a.charge_head !== "maintenance" && a.charge_head !== "electricity")
+      .reduce((s, a) => s + Number(a.amount_paise), 0);
+    return {
+      collectionId: c.id,
+      receiptNumber: c.receipt_number,
+      collectionDate: c.collection_date,
+      buildingId: c.building_id,
+      buildingName: c.building?.name ?? "",
+      unitId: c.unit_id,
+      unitNumber: c.unit?.unit_number ?? "",
+      paymentMode: c.payment_mode,
+      referenceNumber: c.reference_number ?? "",
+      collectorName: c.collected_by_name,
+      maintenancePaidPaise: maintPaid,
+      electricityPaidPaise: elecPaid,
+      otherPaidPaise: otherPaid,
+      amountPaise: Number(c.amount_paise),
+    };
+  });
+
+  // Collector Summary report rows
+  const collectorMap = new Map<
+    string,
+    {
+      collectorName: string;
+      receiptCount: number;
+      cashPaise: number;
+      upiPaise: number;
+      bankTransferPaise: number;
+      chequePaise: number;
+      maintenancePaise: number;
+      electricityPaise: number;
+      totalPaise: number;
+    }
+  >();
+  for (const dc of dailyCollections) {
+    const item = collectorMap.get(dc.collectorName) ?? {
+      collectorName: dc.collectorName,
+      receiptCount: 0,
+      cashPaise: 0,
+      upiPaise: 0,
+      bankTransferPaise: 0,
+      chequePaise: 0,
+      maintenancePaise: 0,
+      electricityPaise: 0,
+      totalPaise: 0,
+    };
+    item.receiptCount += 1;
+    if (dc.paymentMode === "cash") item.cashPaise += dc.amountPaise;
+    if (dc.paymentMode === "upi") item.upiPaise += dc.amountPaise;
+    if (dc.paymentMode === "bank_transfer") item.bankTransferPaise += dc.amountPaise;
+    if (dc.paymentMode === "cheque") item.chequePaise += dc.amountPaise;
+    item.maintenancePaise += dc.maintenancePaidPaise;
+    item.electricityPaise += dc.electricityPaidPaise;
+    item.totalPaise += dc.amountPaise;
+    collectorMap.set(dc.collectorName, item);
+  }
+  const collectorSummary = Array.from(collectorMap.values());
+
+  // Outstanding Dues report rows
+  const outstandingDues = billRows
+    .map((b) => {
+      const maintDue = Math.max(0, Number(b.maintenance_amount_paise) - Number(b.maintenance_paid_paise));
+      const elecDue = Math.max(0, Number(b.electricity_amount_paise) - Number(b.electricity_paid_paise));
+      const adjDue = Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
+      const totalDue = maintDue + elecDue + adjDue;
+      return {
+        billId: b.id,
+        billNumber: b.bill_number,
+        buildingId: b.building_id,
+        buildingName: b.building?.name ?? "",
+        unitId: b.unit_id,
+        unitNumber: b.unit?.unit_number ?? "",
+        billingPeriod: b.billing_period,
+        dueDate: b.due_date,
+        status: b.status,
+        verificationStatus: b.receipt_verification_status,
+        maintenanceDuePaise: maintDue,
+        electricityDuePaise: elecDue,
+        adjustmentDuePaise: adjDue,
+        totalDuePaise: totalDue,
+      };
+    })
+    .filter((r) => r.totalDuePaise > 0);
+
+  // Flat Ledger rows (combined bills + opening balances + collections chronological)
+  const ledgerEvents: Array<{
+    sortDate: string;
+    buildingName: string;
+    unitNumber: string;
+    entryType: string;
+    reference: string;
+    period: string;
+    maintenancePaise: number;
+    electricityPaise: number;
+    debitPaise: number;
+    creditPaise: number;
+    verification: string;
+  }> = [];
+
+  for (const b of billRows) {
+    ledgerEvents.push({
+      sortDate: String(b.issued_at).slice(0, 10),
+      buildingName: b.building?.name ?? "",
+      unitNumber: b.unit?.unit_number ?? "",
+      entryType: "Bill Issued",
+      reference: b.bill_number,
+      period: b.billing_period,
+      maintenancePaise: Number(b.maintenance_amount_paise),
+      electricityPaise: Number(b.electricity_amount_paise),
+      debitPaise: Number(b.total_current_paise),
+      creditPaise: 0,
+      verification: b.receipt_verification_status,
+    });
+  }
+  for (const ob of openingRows) {
+    ledgerEvents.push({
+      sortDate: String(ob.created_at).slice(0, 10),
+      buildingName: ob.building?.name ?? "",
+      unitNumber: ob.unit?.unit_number ?? "",
+      entryType: "Opening Balance",
+      reference: `OB-${ob.source_period}`,
+      period: ob.source_period,
+      maintenancePaise: 0,
+      electricityPaise: 0,
+      debitPaise: Number(ob.amount_paise),
+      creditPaise: 0,
+      verification: ob.verification_status,
+    });
+  }
+  for (const dc of dailyCollections) {
+    ledgerEvents.push({
+      sortDate: dc.collectionDate,
+      buildingName: dc.buildingName,
+      unitNumber: dc.unitNumber,
+      entryType: `Collection (${dc.paymentMode.toUpperCase()})`,
+      reference: dc.receiptNumber,
+      period: dc.collectionDate.slice(0, 7),
+      maintenancePaise: dc.maintenancePaidPaise,
+      electricityPaise: dc.electricityPaidPaise,
+      debitPaise: 0,
+      creditPaise: dc.amountPaise,
+      verification: "verified",
+    });
+  }
+
+  ledgerEvents.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+  let running = 0;
+  const flatLedger = ledgerEvents.map((ev) => {
+    running += ev.debitPaise - ev.creditPaise;
+    return { ...ev, runningBalancePaise: running };
+  });
+
+  return {
+    buildings: buildings ?? [],
+    cards: {
+      totalBilledPaise,
+      billedMaintenancePaise,
+      billedElectricityPaise,
+      totalCollectedPaise,
+      collectedMaintenancePaise,
+      collectedElectricityPaise,
+      confirmedOutstandingPaise,
+      confirmedMaintDuePaise,
+      confirmedElecDuePaise,
+      unreconciledImportedPaise,
+    },
+    charts: {
+      monthlyChart,
+      buildingDuesChart: buildingSummary.map((b) => ({
+        buildingId: b.buildingId,
+        buildingName: b.buildingName,
+        confirmedOutstandingPaise: b.confirmedOutstandingPaise,
+        unreconciledImportedPaise: b.unreconciledImportedPaise,
+      })),
+    },
+    reports: {
+      buildingSummary,
+      flatLedger,
+      dailyCollections,
+      collectorSummary,
+      outstandingDues,
+    },
+  };
+}
+
+export function buildReportExportPayload(
+  reportType: ReportType,
+  data: Awaited<ReturnType<typeof fetchDashboardAndReports>>
+): ReportExportPayload {
+  switch (reportType) {
+    case "building_summary":
+      return {
+        sheetName: "Building Summary",
+        title: "Building Summary Report",
+        subtitle: "Amounts in INR (Maintenance & Electricity broken out)",
+        columns: [
+          { key: "buildingName", header: "Building", type: "text", width: 24 },
+          { key: "billsCount", header: "Bills", type: "integer", width: 10, sumTotal: true },
+          { key: "maintenanceBilledPaise", header: "Maint. Billed (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "electricityBilledPaise", header: "Elec. Billed (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "totalBilledPaise", header: "Total Billed (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "maintenanceCollectedPaise", header: "Maint. Collected (₹)", type: "inr", width: 20, sumTotal: true },
+          { key: "electricityCollectedPaise", header: "Elec. Collected (₹)", type: "inr", width: 20, sumTotal: true },
+          { key: "totalCollectedPaise", header: "Total Collected (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "confirmedOutstandingPaise", header: "Confirmed Due (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "unreconciledImportedPaise", header: "Unreconciled Bal (₹)", type: "inr", width: 20, sumTotal: true },
+        ],
+        rows: data.reports.buildingSummary,
+      };
+    case "daily_collections":
+      return {
+        sheetName: "Daily Collections",
+        title: "Daily Collections Report",
+        subtitle: "Posted collections by payment date",
+        columns: [
+          { key: "collectionDate", header: "Payment Date", type: "date", width: 14 },
+          { key: "receiptNumber", header: "Receipt #", type: "text", width: 18 },
+          { key: "buildingName", header: "Building", type: "text", width: 22 },
+          { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+          { key: "paymentMode", header: "Mode", type: "text", width: 14 },
+          { key: "referenceNumber", header: "Reference", type: "text", width: 18 },
+          { key: "collectorName", header: "Collector", type: "text", width: 18 },
+          { key: "maintenancePaidPaise", header: "Maint. Paid (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "electricityPaidPaise", header: "Elec. Paid (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "otherPaidPaise", header: "Other Paid (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "amountPaise", header: "Total Received (₹)", type: "inr", width: 18, sumTotal: true },
+        ],
+        rows: data.reports.dailyCollections,
+      };
+    case "collector_summary":
+      return {
+        sheetName: "Collector Summary",
+        title: "Collector Summary Report",
+        columns: [
+          { key: "collectorName", header: "Collector", type: "text", width: 22 },
+          { key: "receiptCount", header: "Receipts", type: "integer", width: 12, sumTotal: true },
+          { key: "cashPaise", header: "Cash (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "upiPaise", header: "UPI (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "bankTransferPaise", header: "Bank Transfer (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "chequePaise", header: "Cheque (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "maintenancePaise", header: "Maint. (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "electricityPaise", header: "Elec. (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "totalPaise", header: "Total Collected (₹)", type: "inr", width: 18, sumTotal: true },
+        ],
+        rows: data.reports.collectorSummary,
+      };
+    case "outstanding_dues":
+      return {
+        sheetName: "Outstanding Dues",
+        title: "Outstanding Dues Report",
+        columns: [
+          { key: "buildingName", header: "Building", type: "text", width: 22 },
+          { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+          { key: "billNumber", header: "Bill #", type: "text", width: 18 },
+          { key: "billingPeriod", header: "Period", type: "text", width: 12 },
+          { key: "dueDate", header: "Due Date", type: "date", width: 14 },
+          { key: "verificationStatus", header: "Verification", type: "text", width: 14 },
+          { key: "maintenanceDuePaise", header: "Maint. Due (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "electricityDuePaise", header: "Elec. Due (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "adjustmentDuePaise", header: "Adj. Due (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "totalDuePaise", header: "Total Due (₹)", type: "inr", width: 18, sumTotal: true },
+        ],
+        rows: data.reports.outstandingDues,
+      };
+    case "flat_ledger":
+    default:
+      return {
+        sheetName: "Flat Ledger",
+        title: "Flat Ledger Report",
+        columns: [
+          { key: "sortDate", header: "Date", type: "date", width: 14 },
+          { key: "buildingName", header: "Building", type: "text", width: 22 },
+          { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+          { key: "entryType", header: "Type", type: "text", width: 20 },
+          { key: "reference", header: "Reference", type: "text", width: 18 },
+          { key: "period", header: "Period", type: "text", width: 12 },
+          { key: "maintenancePaise", header: "Maintenance (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "electricityPaise", header: "Electricity (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "debitPaise", header: "Billed / Debit (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "creditPaise", header: "Paid / Credit (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "runningBalancePaise", header: "Running Bal (₹)", type: "inr", width: 18 },
+        ],
+        rows: data.reports.flatLedger,
+      };
+  }
+}

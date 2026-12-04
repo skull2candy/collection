@@ -1,0 +1,226 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import ExcelJS from "exceljs";
+import { describe, expect, it } from "vitest";
+import { generateReportXlsx } from "../src/lib/excel/reportExporter";
+import { generateBillPdf, generateReceiptPdf } from "../src/lib/pdf/generators";
+import { computeBillDraft } from "../src/lib/services/billingService";
+import { buildRegularWhatsAppChatUrl, normalizeWhatsAppNumber } from "../src/lib/whatsapp";
+
+async function setupPgWithMigrations() {
+  const db = new PGlite();
+
+  // Stub Supabase auth schema so production migrations run verbatim in PGlite
+  await db.exec(`
+    CREATE SCHEMA IF NOT EXISTS auth;
+    CREATE TABLE IF NOT EXISTS auth.users (
+      id uuid PRIMARY KEY,
+      email text,
+      raw_user_meta_data jsonb DEFAULT '{}'::jsonb
+    );
+    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid AS $$
+      SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid;
+    $$ LANGUAGE sql STABLE;
+  `);
+
+  const m1 = readFileSync(path.resolve("supabase/migrations/0001_initial_schema.sql"), "utf8");
+  const m2 = readFileSync(path.resolve("supabase/migrations/0002_rpc_and_rls.sql"), "utf8");
+  const m3 = readFileSync(path.resolve("supabase/migrations/0003_seed_buildings.sql"), "utf8");
+
+  await db.exec(m1);
+  await db.exec(m2);
+  await db.exec(m3);
+
+  // Create an admin user in auth.users (trigger auto-creates profile)
+  const adminId = "11111111-1111-4111-8111-111111111111";
+  await db.query(
+    `INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES ($1, $2, $3)`,
+    [adminId, "admin@test.local", JSON.stringify({ full_name: "Test Admin" })]
+  );
+  await db.query(`UPDATE profiles SET role = 'admin' WHERE id = $1`, [adminId]);
+
+  return { db, adminId };
+}
+
+describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX Export", () => {
+  it("runs production Postgres migrations, issues ₹1,500 maint + ₹1,160 elec invoice, collects ₹1,500 maint leaving ₹1,160 elec, and generates PDF & XLSX", async () => {
+    const { db, adminId } = await setupPgWithMigrations();
+
+    // 1. Verify 4 buildings seeded
+    const bldRes = await db.query<{ id: string; code: string }>(`SELECT id, code FROM buildings ORDER BY code`);
+    expect(bldRes.rows.map((r) => r.code)).toEqual(["KAILASHA", "LONDON_3", "RYHAN_C", "SQUARE_A"]);
+    const squareAId = bldRes.rows.find((r) => r.code === "SQUARE_A")!.id;
+
+    // 2. Create unit & ongoing billing setup (₹1,500 maint, ₹8/unit elec)
+    const unitRes = await db.query<{ id: string }>(
+      `INSERT INTO units (building_id, unit_number, unit_type, last_approved_reading)
+       VALUES ($1, 'TEST-101', 'flat', 1000) RETURNING id`,
+      [squareAId]
+    );
+    const unitId = unitRes.rows[0].id;
+
+    await db.query(
+      `INSERT INTO unit_billing_setups (unit_id, billing_mode, maintenance_eligible, maintenance_rate_paise, electricity_eligible, electricity_rate_paise)
+       VALUES ($1, 'combined', true, 150000, true, 800)`,
+      [unitId]
+    );
+
+    // 3. Verify live calculation: 1000 -> 1145 = 145 units * ₹8 = ₹1,160 + ₹1,500 maint = ₹2,660
+    const draft = computeBillDraft({
+      billingMode: "combined",
+      maintenanceEligible: true,
+      maintenanceRatePaise: 150000,
+      electricityEligible: true,
+      electricityRatePaise: 800,
+      pastReading: 1000,
+      currentReading: 1145,
+      maintenanceWaived: false,
+      electricityWaived: false,
+      adjustmentPaise: 0,
+      unresolvedOpeningBalancePaise: 0,
+    });
+    expect(draft.unitsConsumed).toBe(145);
+    expect(draft.electricityAmountPaise).toBe(116000);
+    expect(draft.maintenanceAmountPaise).toBe(150000);
+    expect(draft.totalCurrentPaise).toBe(266000);
+
+    // 4. Issue bill via PostgreSQL RPC
+    const issue1 = await db.query<{ bill_id: string; bill_number: string; already_existed: boolean }>(
+      `SELECT * FROM public.issue_bill($1, '2026-12', 1000, 1145, 145, 800, 116000, 150000, 0, 0, '2027-01-07', 20000, false, false, NULL, 'combined', false, NULL, $2, 'regular', NULL)`,
+      [unitId, adminId]
+    );
+    expect(issue1.rows[0].already_existed).toBe(false);
+    const billId = issue1.rows[0].bill_id;
+    const billNumber = issue1.rows[0].bill_number;
+
+    // 5. Repeat tap opens existing bill without creating duplicate
+    const issue2 = await db.query<{ bill_id: string; bill_number: string; already_existed: boolean }>(
+      `SELECT * FROM public.issue_bill($1, '2026-12', 1000, 1145, 145, 800, 116000, 150000, 0, 0, '2027-01-07', 20000, false, false, NULL, 'combined', false, NULL, $2, 'regular', NULL)`,
+      [unitId, adminId]
+    );
+    expect(issue2.rows[0].already_existed).toBe(true);
+    expect(issue2.rows[0].bill_id).toBe(billId);
+
+    // 6. Collect ₹1,500 against maintenance ONLY
+    const allocJson = JSON.stringify([
+      { bill_id: billId, charge_head: "maintenance", amount_paise: 150000 },
+    ]);
+    const col1 = await db.query<{ collection_id: string; receipt_number: string; already_existed: boolean }>(
+      `SELECT * FROM public.record_collection('idem-key-1', $1, $2, '2026-12-04', 150000, 'upi', 'UTR-123', $3, 'Test Collector', NULL, $4::jsonb)`,
+      [squareAId, unitId, adminId, allocJson]
+    );
+    expect(col1.rows[0].already_existed).toBe(false);
+
+    // Retry with same idempotency key prevents duplicate receipt
+    const colRetry = await db.query<{ collection_id: string; receipt_number: string; already_existed: boolean }>(
+      `SELECT * FROM public.record_collection('idem-key-1', $1, $2, '2026-12-04', 150000, 'upi', 'UTR-123', $3, 'Test Collector', NULL, $4::jsonb)`,
+      [squareAId, unitId, adminId, allocJson]
+    );
+    expect(colRetry.rows[0].already_existed).toBe(true);
+    expect(colRetry.rows[0].collection_id).toBe(col1.rows[0].collection_id);
+
+    // 7. Verify bill now has ₹0 maintenance remaining and ₹1,160 electricity outstanding!
+    const billCheck = await db.query<{
+      status: string;
+      maintenance_amount_paise: string;
+      maintenance_paid_paise: string;
+      electricity_amount_paise: string;
+      electricity_paid_paise: string;
+    }>(`SELECT status, maintenance_amount_paise, maintenance_paid_paise, electricity_amount_paise, electricity_paid_paise FROM bills WHERE id = $1`, [billId]);
+    const row = billCheck.rows[0];
+    expect(row.status).toBe("partially_paid");
+    expect(Number(row.maintenance_amount_paise) - Number(row.maintenance_paid_paise)).toBe(0);
+    expect(Number(row.electricity_amount_paise) - Number(row.electricity_paid_paise)).toBe(116000);
+
+    // 8. Generate Bill PDF & Receipt PDF
+    const billPdf = await generateBillPdf({
+      billNumber,
+      buildingName: "Square A",
+      unitNumber: "TEST-101",
+      unitType: "flat",
+      billingPeriod: "2026-12",
+      classification: "combined",
+      status: "partially_paid",
+      issuedAt: "2026-12-04",
+      dueDate: "2027-01-07",
+      latePenaltyPerDayPaise: 20000,
+      pastReading: 1000,
+      currentReading: 1145,
+      unitsConsumed: 145,
+      electricityRatePaise: 800,
+      electricityAmountPaise: 116000,
+      maintenanceAmountPaise: 150000,
+      adjustmentAmountPaise: 0,
+      priorDuesPaise: 0,
+      totalCurrentPaise: 266000,
+      electricityPaidPaise: 0,
+      maintenancePaidPaise: 150000,
+      adjustmentPaidPaise: 0,
+      maintenanceWaived: false,
+      electricityWaived: false,
+      paymentInstructions: "Pay via UPI",
+    });
+    expect(Buffer.from(billPdf).subarray(0, 5).toString()).toBe("%PDF-");
+
+    const receiptPdf = await generateReceiptPdf({
+      receiptNumber: col1.rows[0].receipt_number,
+      buildingName: "Square A",
+      unitNumber: "TEST-101",
+      collectionDate: "2026-12-04",
+      amountPaise: 150000,
+      paymentMode: "upi",
+      referenceNumber: "UTR-123",
+      collectedByName: "Test Collector",
+      status: "posted",
+      allocations: [{ label: `${billNumber} (Dec 2026)`, chargeHead: "maintenance", amountPaise: 150000 }],
+      remainingBreakdown: {
+        maintenanceRemainingPaise: 0,
+        electricityRemainingPaise: 116000,
+        adjustmentRemainingPaise: 0,
+        priorDuesRemainingPaise: 0,
+        totalRemainingPaise: 116000,
+      },
+    });
+    expect(Buffer.from(receiptPdf).subarray(0, 5).toString()).toBe("%PDF-");
+
+    // 9. Verify real XLSX export with numeric amounts, date cells, and SUM formula
+    const xlsxBytes = await generateReportXlsx({
+      sheetName: "Outstanding Dues",
+      title: "Outstanding Dues",
+      columns: [
+        { key: "unit", header: "Unit", type: "text" },
+        { key: "dueDate", header: "Due Date", type: "date" },
+        { key: "maintDue", header: "Maint Due", type: "inr", sumTotal: true },
+        { key: "elecDue", header: "Elec Due", type: "inr", sumTotal: true },
+      ],
+      rows: [{ unit: "TEST-101", dueDate: "2027-01-07", maintDue: 0, elecDue: 116000 }],
+    });
+    const wbCheck = new ExcelJS.Workbook();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await wbCheck.xlsx.load(xlsxBytes as any);
+    const ws = wbCheck.getWorksheet("Outstanding Dues")!;
+    expect(ws.getCell(4, 3).value).toBe(0);
+    expect(ws.getCell(4, 4).value).toBe(1160);
+    expect(ws.getCell(4, 2).value).toBeInstanceOf(Date);
+    expect((ws.getCell(5, 4).value as { formula: string }).formula).toContain("SUM(");
+
+    // 10. Test regular WhatsApp chat links with updated phone numbers
+    expect(normalizeWhatsAppNumber("9876543210")).toBe("919876543210");
+    expect(buildRegularWhatsAppChatUrl("9876543210")).toBe("https://wa.me/919876543210");
+    expect(buildRegularWhatsAppChatUrl("+91 98111 22333")).toBe("https://wa.me/919811122333");
+    expect(buildRegularWhatsAppChatUrl("123")).toBeNull();
+
+    // 11. Test authorized collection reversal
+    await db.query(`SELECT public.reverse_collection($1, $2, 'Test reversal')`, [
+      col1.rows[0].collection_id,
+      adminId,
+    ]);
+    const afterRev = await db.query<{ status: string; maintenance_paid_paise: string }>(
+      `SELECT status, maintenance_paid_paise FROM bills WHERE id = $1`,
+      [billId]
+    );
+    expect(afterRev.rows[0].status).toBe("issued");
+    expect(Number(afterRev.rows[0].maintenance_paid_paise)).toBe(0);
+  });
+});

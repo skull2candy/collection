@@ -1,0 +1,538 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  CheckCircle2,
+  Download,
+  Edit3,
+  ExternalLink,
+  IndianRupee,
+  MessageCircle,
+  Printer,
+  Share2,
+} from "lucide-react";
+import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
+import { formatINR } from "@/lib/money";
+import {
+  buildRegularWhatsAppChatUrl,
+  formatDisplayPhone,
+  isValidWhatsAppNumber,
+} from "@/lib/whatsapp";
+
+interface OccupancyContact {
+  id: string;
+  role: "owner" | "tenant";
+  is_current: boolean;
+  is_bill_recipient: boolean;
+  contact: {
+    id: string;
+    full_name: string;
+    whatsapp_number: string | null;
+    email: string | null;
+  } | null;
+}
+
+interface BillDetailProps {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  bill: any;
+  banner?: string | null;
+  canEditBill: boolean;
+}
+
+export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps) {
+  const router = useRouter();
+  const occupancies = (bill.unit?.occupancies ?? []) as OccupancyContact[];
+  const currentOwner = occupancies.find((o) => o.is_current && o.role === "owner");
+  const currentTenant = occupancies.find((o) => o.is_current && o.role === "tenant");
+  const savedRecipient =
+    occupancies.find((o) => o.is_current && o.is_bill_recipient) ??
+    currentTenant ??
+    currentOwner ??
+    null;
+
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+
+  const [editingContact, setEditingContact] = useState<{
+    id: string;
+    role: string;
+    name: string;
+    phone: string;
+  } | null>(null);
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+
+  const pdfUrl = `/api/bills/${bill.id}/pdf`;
+  const pdfDownloadUrl = `/api/bills/${bill.id}/pdf?download=1`;
+
+  const maintRem = Math.max(0, Number(bill.maintenance_amount_paise) - Number(bill.maintenance_paid_paise));
+  const elecRem = Math.max(0, Number(bill.electricity_amount_paise) - Number(bill.electricity_paid_paise));
+  const adjRem = Math.max(0, Number(bill.adjustment_amount_paise) - Number(bill.adjustment_paid_paise));
+  const totalRem = maintRem + elecRem + adjRem;
+
+  async function handleSharePdf() {
+    setSharing(true);
+    setShareNote(null);
+    try {
+      const resp = await fetch(pdfUrl);
+      if (!resp.ok) throw new Error("Unable to fetch PDF");
+      const blob = await resp.blob();
+      const fileName = `${bill.bill_number}-${bill.unit?.unit_number ?? "unit"}.pdf`.replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_"
+      );
+      const pdfFile = new File([blob], fileName, { type: "application/pdf" });
+
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function" &&
+        (!navigator.canShare || navigator.canShare({ files: [pdfFile] }))
+      ) {
+        await navigator.share({
+          title: `${bill.building?.name} ${bill.unit?.unit_number} — ${formatPeriodLabel(bill.billing_period)} Bill`,
+          files: [pdfFile],
+        });
+        setShareNote("Native share menu opened with the PDF file.");
+      } else {
+        // Fallback for desktop browsers that do not support Web Share Level 2 file sharing
+        const a = document.createElement("a");
+        a.href = pdfDownloadUrl;
+        a.download = fileName;
+        a.click();
+        setShareNote(
+          "This browser doesn't support native file sharing — PDF downloaded instead. Use Open Tenant/Owner Chat to attach it in regular WhatsApp."
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setShareNote("Share cancelled.");
+      } else {
+        setShareNote("Could not open share sheet. Use Download PDF below.");
+      }
+    } finally {
+      setSharing(false);
+    }
+  }
+
+  async function handleSavePhone(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingContact) return;
+    setSavingPhone(true);
+    setPhoneError(null);
+
+    const res = await fetch(`/api/units/${bill.unit_id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        updateContactPhone: {
+          contactId: editingContact.id,
+          whatsappNumber: editingContact.phone,
+          fullName: editingContact.name,
+        },
+      }),
+    });
+    const data = await res.json();
+    setSavingPhone(false);
+    if (!res.ok) {
+      setPhoneError(data.error || "Failed to update phone number");
+      return;
+    }
+    setEditingContact(null);
+    router.refresh();
+  }
+
+  const tenantWaUrl = buildRegularWhatsAppChatUrl(currentTenant?.contact?.whatsapp_number);
+  const ownerWaUrl = buildRegularWhatsAppChatUrl(currentOwner?.contact?.whatsapp_number);
+
+  return (
+    <div className="space-y-5 max-w-3xl mx-auto">
+      {banner && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+          <span>{banner}</span>
+        </div>
+      )}
+
+      {/* Bill Header & Amounts */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-sky-700">
+              {bill.building?.name} • {bill.bill_number}
+            </p>
+            <h1 className="text-2xl font-bold text-slate-900 mt-0.5">
+              Unit {bill.unit?.unit_number} — {formatPeriodLabel(bill.billing_period)}
+            </h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Issued {formatDateIST(bill.issued_at)} • Due{" "}
+              {bill.due_date ? formatDateIST(bill.due_date) : "On Receipt"}
+            </p>
+          </div>
+
+          <div className="text-right">
+            <span
+              className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
+                bill.status === "paid"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : bill.status === "needs_review"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-sky-100 text-sky-800"
+              }`}
+            >
+              {bill.status.replace(/_/g, " ")}
+            </span>
+            <p className="text-2xl font-extrabold text-slate-900 mt-2">
+              {formatINR(bill.total_current_paise)}
+            </p>
+            <p className="text-xs text-slate-500">
+              Remaining: <strong className="text-slate-900">{formatINR(totalRem)}</strong>
+            </p>
+          </div>
+        </div>
+
+        {/* Reading & Breakdown */}
+        {(bill.past_reading !== null || bill.current_reading !== null) && (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs sm:text-sm text-slate-700 flex flex-wrap gap-4">
+            <span>Previous: <strong>{bill.past_reading ?? "—"}</strong></span>
+            <span>Current: <strong>{bill.current_reading ?? "—"}</strong></span>
+            <span>Units: <strong>{bill.units_consumed ?? "—"}</strong></span>
+            <span>Rate: <strong>{formatINR(bill.electricity_rate_paise)}/unit</strong></span>
+          </div>
+        )}
+
+        <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-sm">
+          <div className="px-4 py-2.5 bg-slate-50 font-semibold text-slate-600 grid grid-cols-4 text-xs uppercase">
+            <span>Charge</span>
+            <span className="text-right">Billed</span>
+            <span className="text-right">Paid</span>
+            <span className="text-right">Remaining</span>
+          </div>
+          <div className="px-4 py-2.5 grid grid-cols-4 items-center">
+            <span className="font-medium text-slate-800">Electricity</span>
+            <span className="text-right">{formatINR(bill.electricity_amount_paise)}</span>
+            <span className="text-right text-emerald-700">{formatINR(bill.electricity_paid_paise)}</span>
+            <span className="text-right font-semibold">{formatINR(elecRem)}</span>
+          </div>
+          <div className="px-4 py-2.5 grid grid-cols-4 items-center">
+            <span className="font-medium text-slate-800">Maintenance</span>
+            <span className="text-right">{formatINR(bill.maintenance_amount_paise)}</span>
+            <span className="text-right text-emerald-700">{formatINR(bill.maintenance_paid_paise)}</span>
+            <span className="text-right font-semibold">{formatINR(maintRem)}</span>
+          </div>
+          {bill.adjustment_amount_paise !== 0 && (
+            <div className="px-4 py-2.5 grid grid-cols-4 items-center">
+              <span className="font-medium text-slate-800">Adjustment</span>
+              <span className="text-right">{formatINR(bill.adjustment_amount_paise)}</span>
+              <span className="text-right text-emerald-700">{formatINR(bill.adjustment_paid_paise)}</span>
+              <span className="text-right font-semibold">{formatINR(adjRem)}</span>
+            </div>
+          )}
+        </div>
+
+        {bill.prior_dues_paise > 0 && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Separate Prior-Period Opening Balance on record:{" "}
+            <strong>{formatINR(bill.prior_dues_paise)}</strong> (unverified imported balance).
+          </div>
+        )}
+      </div>
+
+      {/* Recipient + Regular WhatsApp & PDF Actions */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">
+              Saved Bill Recipient
+            </h2>
+            {savedRecipient?.contact ? (
+              <div className="mt-1">
+                <p className="text-lg font-bold text-slate-900">
+                  {savedRecipient.contact.full_name}{" "}
+                  <span className="text-xs font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 ml-1">
+                    {savedRecipient.role}
+                  </span>
+                </p>
+                <p
+                  className={`text-sm font-medium mt-0.5 ${
+                    isValidWhatsAppNumber(savedRecipient.contact.whatsapp_number)
+                      ? "text-emerald-700"
+                      : "text-amber-700"
+                  }`}
+                >
+                  WhatsApp: {formatDisplayPhone(savedRecipient.contact.whatsapp_number)}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-amber-700 mt-1">
+                No owner or tenant contact assigned yet. Add one in{" "}
+                <Link href={`/units/${bill.unit_id}`} className="underline font-semibold">
+                  Unit Profile
+                </Link>
+                .
+              </p>
+            )}
+          </div>
+
+          {savedRecipient?.contact && (
+            <button
+              type="button"
+              onClick={() =>
+                setEditingContact({
+                  id: savedRecipient.contact!.id,
+                  role: savedRecipient.role,
+                  name: savedRecipient.contact!.full_name,
+                  phone: savedRecipient.contact!.whatsapp_number ?? "",
+                })
+              }
+              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              Edit Phone
+            </button>
+          )}
+        </div>
+
+        {/* Share PDF vs Chat Actions (strictly separated) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <button
+            type="button"
+            onClick={handleSharePdf}
+            disabled={sharing}
+            className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition"
+          >
+            <Share2 className="w-4 h-4" />
+            {sharing ? "Preparing PDF..." : "Share PDF (Choose WhatsApp)"}
+          </button>
+
+          <a
+            href={pdfDownloadUrl}
+            className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition"
+          >
+            <Download className="w-4 h-4" />
+            Download PDF (Fallback)
+          </a>
+        </div>
+
+        {/* Separate Saved-Number Chat Actions */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {currentTenant?.contact && (
+            <div className="flex items-center gap-2">
+              {tenantWaUrl ? (
+                <a
+                  href={tenantWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-2.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-semibold text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Open Tenant Chat
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingContact({
+                      id: currentTenant.contact!.id,
+                      role: "tenant",
+                      name: currentTenant.contact!.full_name,
+                      phone: "",
+                    })
+                  }
+                  className="flex-1 py-2.5 px-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-semibold text-xs"
+                >
+                  Add Tenant WhatsApp Number
+                </button>
+              )}
+              <button
+                type="button"
+                title="Edit Tenant Phone"
+                onClick={() =>
+                  setEditingContact({
+                    id: currentTenant.contact!.id,
+                    role: "tenant",
+                    name: currentTenant.contact!.full_name,
+                    phone: currentTenant.contact!.whatsapp_number ?? "",
+                  })
+                }
+                className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {currentOwner?.contact && (
+            <div className="flex items-center gap-2">
+              {ownerWaUrl ? (
+                <a
+                  href={ownerWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-2.5 px-3 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 font-semibold text-sm flex items-center justify-center gap-2 transition"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Open Owner Chat
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingContact({
+                      id: currentOwner.contact!.id,
+                      role: "owner",
+                      name: currentOwner.contact!.full_name,
+                      phone: "",
+                    })
+                  }
+                  className="flex-1 py-2.5 px-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-semibold text-xs"
+                >
+                  Add Owner WhatsApp Number
+                </button>
+              )}
+              <button
+                type="button"
+                title="Edit Owner Phone"
+                onClick={() =>
+                  setEditingContact({
+                    id: currentOwner.contact!.id,
+                    role: "owner",
+                    name: currentOwner.contact!.full_name,
+                    phone: currentOwner.contact!.whatsapp_number ?? "",
+                  })
+                }
+                className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {shareNote && (
+          <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+            {shareNote}
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-3 pt-2 border-t border-slate-100">
+          <a
+            href={pdfUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Open Printable A4 PDF
+          </a>
+          {totalRem > 0 && (
+            <Link
+              href={`/collect?buildingId=${bill.building_id}&unitId=${bill.unit_id}`}
+              className="px-3.5 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 flex items-center gap-1.5"
+            >
+              <IndianRupee className="w-3.5 h-3.5" />
+              Collect Payment
+            </Link>
+          )}
+          <Link
+            href={`/units/${bill.unit_id}`}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Unit Profile & Ledger
+          </Link>
+          {canEditBill && (
+            <Link
+              href={`/bill?unitId=${bill.unit_id}`}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Generate Another Bill
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Audit Trail */}
+      {Array.isArray(bill.audit_logs) && bill.audit_logs.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Bill Audit Trail
+          </h3>
+          <div className="space-y-1.5 text-xs text-slate-600">
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+            {bill.audit_logs.map((log: any) => (
+              <div key={log.id} className="flex justify-between gap-2 py-1 border-b border-slate-100 last:border-0">
+                <span>
+                  <strong className="uppercase text-slate-800">{log.action}</strong>
+                  {log.reason ? ` — ${log.reason}` : ""}
+                </span>
+                <span className="text-slate-400 shrink-0">{formatDateIST(log.created_at)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Inline Edit Phone Modal */}
+      {editingContact && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSavePhone}
+            className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-5 space-y-4 shadow-xl"
+          >
+            <h3 className="text-base font-bold text-slate-900">
+              Edit {editingContact.role.toUpperCase()} WhatsApp Number
+            </h3>
+            {phoneError && (
+              <p className="text-xs text-rose-700 bg-rose-50 p-2 rounded-lg">{phoneError}</p>
+            )}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Name</label>
+              <input
+                type="text"
+                required
+                value={editingContact.name}
+                onChange={(e) =>
+                  setEditingContact({ ...editingContact, name: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                WhatsApp Number (10-digit Indian mobile or +91...)
+              </label>
+              <input
+                type="tel"
+                value={editingContact.phone}
+                onChange={(e) =>
+                  setEditingContact({ ...editingContact, phone: e.target.value })
+                }
+                placeholder="9876543210"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingContact(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingPhone}
+                className="px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold"
+              >
+                {savingPhone ? "Saving..." : "Save Number"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
