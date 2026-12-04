@@ -55,6 +55,8 @@ interface UnpaidOpening {
 interface CollectionRow {
   id: string;
   receipt_number: string;
+  building_id?: string;
+  unit_id?: string;
   collection_date: string;
   amount_paise: number;
   payment_mode: string;
@@ -62,10 +64,12 @@ interface CollectionRow {
   collected_by_name: string;
   status: string;
   reversal_reason: string | null;
+  building?: { id: string; name: string; code: string } | null;
+  unit?: { id: string; unit_number: string } | null;
   allocations?: Array<{
     charge_head: string;
     amount_paise: number;
-    bill?: { bill_number: string } | null;
+    bill?: { bill_number: string; billing_period?: string } | null;
   }>;
 }
 
@@ -84,6 +88,7 @@ export function CollectorClient({
   buildings,
   units,
   initialPendingPayers,
+  initialCollectedPayments,
   collectorName,
   userRole,
   initialBuildingId,
@@ -93,17 +98,24 @@ export function CollectorClient({
   buildings: BuildingOption[];
   units: UnitOption[];
   initialPendingPayers: PendingPayerItem[];
+  initialCollectedPayments: CollectionRow[];
   collectorName: string;
   userRole: UserRole;
   initialBuildingId?: string;
   initialUnitId?: string;
-  initialTab?: "pending" | "collect";
+  initialTab?: "pending" | "collect" | "collected";
 }) {
-  const [activeTab, setActiveTab] = useState<"pending" | "collect">(initialTab);
+  const [activeTab, setActiveTab] = useState<"pending" | "collect" | "collected">(initialTab);
   const [pendingPayers, setPendingPayers] = useState<PendingPayerItem[]>(initialPendingPayers);
+  const [collectedPayments, setCollectedPayments] =
+    useState<CollectionRow[]>(initialCollectedPayments);
   const [pendingBuildingFilter, setPendingBuildingFilter] = useState("all");
   const [pendingRoleFilter, setPendingRoleFilter] = useState<"all" | "tenant" | "owner" | "overdue">("all");
   const [pendingSearch, setPendingSearch] = useState("");
+  const [collectedBuildingFilter, setCollectedBuildingFilter] = useState("all");
+  const [collectedModeFilter, setCollectedModeFilter] = useState("all");
+  const [collectedStatusFilter, setCollectedStatusFilter] = useState<"posted" | "all" | "reversed">("posted");
+  const [collectedSearch, setCollectedSearch] = useState("");
 
   const [buildingId, setBuildingId] = useState(
     initialBuildingId || buildings[0]?.id || ""
@@ -347,6 +359,12 @@ export function CollectorClient({
           if (d?.pendingPayers) setPendingPayers(d.pendingPayers);
         })
         .catch(() => {});
+      fetch("/api/collections")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.collections) setCollectedPayments(d.collections);
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -373,6 +391,12 @@ export function CollectorClient({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.pendingPayers) setPendingPayers(d.pendingPayers);
+      })
+      .catch(() => {});
+    fetch("/api/collections")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.collections) setCollectedPayments(d.collections);
       })
       .catch(() => {});
   }
@@ -442,33 +466,89 @@ export function CollectorClient({
     );
   }, [filteredPending]);
 
+  const filteredCollected = useMemo(() => {
+    const q = collectedSearch.trim().toLowerCase();
+    return collectedPayments.filter((c) => {
+      if (collectedBuildingFilter !== "all" && c.building_id !== collectedBuildingFilter) return false;
+      if (collectedModeFilter !== "all" && c.payment_mode !== collectedModeFilter) return false;
+      if (collectedStatusFilter !== "all" && c.status !== collectedStatusFilter) return false;
+      if (!q) return true;
+      return (
+        c.receipt_number.toLowerCase().includes(q) ||
+        (c.unit?.unit_number.toLowerCase().includes(q) ?? false) ||
+        (c.building?.name.toLowerCase().includes(q) ?? false) ||
+        c.collected_by_name.toLowerCase().includes(q) ||
+        (c.reference_number?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [
+    collectedPayments,
+    collectedBuildingFilter,
+    collectedModeFilter,
+    collectedStatusFilter,
+    collectedSearch,
+  ]);
+
+  const filteredCollectedTotals = useMemo(() => {
+    return filteredCollected.reduce(
+      (acc, c) => {
+        if (c.status !== "posted") return acc;
+        acc.total += Number(c.amount_paise);
+        for (const a of c.allocations ?? []) {
+          if (a.charge_head === "maintenance") acc.maint += Number(a.amount_paise);
+          else if (a.charge_head === "electricity") acc.elec += Number(a.amount_paise);
+          else acc.other += Number(a.amount_paise);
+        }
+        return acc;
+      },
+      { total: 0, maint: 0, elec: 0, other: 0 }
+    );
+  }, [filteredCollected]);
+
+  const postedCount = useMemo(
+    () => collectedPayments.filter((c) => c.status === "posted").length,
+    [collectedPayments]
+  );
+
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
-      {/* Top Tabs: Need to Pay vs Collect Payment */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2 flex gap-2 shadow-sm">
+      {/* Top Tabs: Need to Pay vs Collect Payment vs Collected */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-2 grid grid-cols-3 gap-1.5 sm:gap-2 shadow-sm">
         <button
           type="button"
           onClick={() => setActiveTab("pending")}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
             activeTab === "pending"
               ? "bg-slate-900 text-white"
               : "text-slate-700 hover:bg-slate-100"
           }`}
         >
-          <Users className="w-4 h-4" />
-          Need to Pay ({pendingPayers.length})
+          <Users className="w-4 h-4 shrink-0" />
+          <span>Need to Pay ({pendingPayers.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab("collect")}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
             activeTab === "collect"
               ? "bg-emerald-600 text-white"
               : "text-slate-700 hover:bg-slate-100"
           }`}
         >
-          <IndianRupee className="w-4 h-4" />
-          Collect Payment
+          <IndianRupee className="w-4 h-4 shrink-0" />
+          <span>Collect Payment</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("collected")}
+          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+            activeTab === "collected"
+              ? "bg-sky-700 text-white"
+              : "text-slate-700 hover:bg-slate-100"
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Collected ({postedCount})</span>
         </button>
       </div>
 
@@ -680,6 +760,176 @@ export function CollectorClient({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "collected" && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <div>
+              <h1 className="text-lg font-bold text-slate-900">Collected Payments & Receipts</h1>
+              <p className="text-xs text-slate-500">
+                {filteredCollected.length} receipts shown • Posted Total:{" "}
+                <strong className="text-emerald-800">
+                  {formatINR(filteredCollectedTotals.total)}
+                </strong>{" "}
+                (Maint {formatINR(filteredCollectedTotals.maint)} • Elec{" "}
+                {formatINR(filteredCollectedTotals.elec)}
+                {filteredCollectedTotals.other > 0
+                  ? ` • Other ${formatINR(filteredCollectedTotals.other)}`
+                  : ""}
+                )
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <select
+                value={collectedBuildingFilter}
+                onChange={(e) => setCollectedBuildingFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+              >
+                <option value="all">All Buildings</option>
+                {buildings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={collectedModeFilter}
+                onChange={(e) => setCollectedModeFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+              >
+                <option value="all">All Modes</option>
+                <option value="upi">UPI</option>
+                <option value="cash">Cash</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="cheque">Cheque</option>
+              </select>
+
+              <select
+                value={collectedStatusFilter}
+                onChange={(e) =>
+                  setCollectedStatusFilter(e.target.value as "posted" | "all" | "reversed")
+                }
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+              >
+                <option value="posted">Posted Only</option>
+                <option value="all">All (incl. Reversed)</option>
+                <option value="reversed">Reversed Only</option>
+              </select>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={collectedSearch}
+                  onChange={(e) => setCollectedSearch(e.target.value)}
+                  placeholder="Receipt #, unit, collector..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {filteredCollected.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+              No collected payments match the current filter.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredCollected.map((c) => (
+                <div
+                  key={c.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900 font-mono">
+                        {c.receipt_number}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
+                          c.status === "reversed"
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-700">
+                        {c.building?.name ?? ""} • {c.unit?.unit_number ?? ""}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-500">
+                      {formatDateIST(c.collection_date)} • {c.payment_mode.toUpperCase()} •{" "}
+                      Collector: <strong className="text-slate-700">{c.collected_by_name}</strong>
+                      {c.reference_number ? ` • Ref: ${c.reference_number}` : ""}
+                    </p>
+
+                    {c.allocations && c.allocations.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {c.allocations.map((a, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
+                          >
+                            {a.charge_head.replace(/_/g, " ")}: {formatINR(a.amount_paise)}
+                            {a.bill?.bill_number ? ` (${a.bill.bill_number})` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {c.reversal_reason && (
+                      <p className="text-xs text-rose-700">Reversed: {c.reversal_reason}</p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="text-lg font-extrabold text-slate-900 mr-1">
+                      {formatINR(c.amount_paise)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => shareOrDownloadReceiptPng(c.id, c.receipt_number, "share")}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                    >
+                      Share PNG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shareOrDownloadReceiptPng(c.id, c.receipt_number, "download")}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
+                    >
+                      PNG
+                    </button>
+                    <a
+                      href={`/api/receipts/${c.id}/pdf`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
+                    >
+                      PDF
+                    </a>
+                    {c.status === "posted" &&
+                      (userRole === "admin" || userRole === "billing_staff") && (
+                        <button
+                          type="button"
+                          onClick={() => setReversingId(c.id)}
+                          className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-50 flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Reverse
+                        </button>
+                      )}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
