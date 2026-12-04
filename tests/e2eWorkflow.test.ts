@@ -29,12 +29,14 @@ async function setupPgWithMigrations() {
   const m3 = readFileSync(path.resolve("supabase/migrations/0003_seed_buildings.sql"), "utf8");
   const m4 = readFileSync(path.resolve("supabase/migrations/0004_bill_void_and_delete.sql"), "utf8");
   const m5 = readFileSync(path.resolve("supabase/migrations/0005_electricity_free_units_slab.sql"), "utf8");
+  const m6 = readFileSync(path.resolve("supabase/migrations/0006_edit_bill.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
   await db.exec(m3);
   await db.exec(m4);
   await db.exec(m5);
+  await db.exec(m6);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -370,5 +372,24 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
     expect(slabRow.rows[0].free_units_applied).toBe(200);
     expect(slabRow.rows[0].chargeable_units).toBe(50);
     expect(Number(slabRow.rows[0].electricity_amount_paise)).toBe(50000);
+
+    // 15. Test edit_bill transactional RPC + audit log + unit reading sync
+    const edited = await db.query<{ total_current_paise: string; status: string }>(
+      `SELECT total_current_paise, status FROM public.edit_bill($1, $2, 1000, 1280, 280, 200, 80, 1000, 80000, 160000, 0, '2027-03-10', 20000, false, false, NULL, 'Corrected reading to 1280')`,
+      [slabBill.rows[0].bill_id, adminId]
+    );
+    expect(Number(edited.rows[0].total_current_paise)).toBe(240000);
+    expect(edited.rows[0].status).toBe("issued");
+    const unitAfterEdit = await db.query<{ last_approved_reading: number }>(
+      `SELECT last_approved_reading FROM units WHERE id = $1`,
+      [unitId]
+    );
+    expect(unitAfterEdit.rows[0].last_approved_reading).toBe(1280);
+    const editLogs = await db.query<{ action: string; reason: string }>(
+      `SELECT action, reason FROM bill_audit_logs WHERE bill_id = $1 AND action = 'edited'`,
+      [slabBill.rows[0].bill_id]
+    );
+    expect(editLogs.rows.length).toBe(1);
+    expect(editLogs.rows[0].reason).toBe("Corrected reading to 1280");
   });
 });

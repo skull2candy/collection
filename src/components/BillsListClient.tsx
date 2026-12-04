@@ -362,7 +362,7 @@ export function BillsListClient({
                     href={`/bills/${b.id}`}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
                   >
-                    Open
+                    Open / Edit
                   </Link>
                   {rem > 0 && b.status !== "void" && (
                     <Link

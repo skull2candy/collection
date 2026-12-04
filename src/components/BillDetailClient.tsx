@@ -17,8 +17,9 @@ import {
 } from "lucide-react";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
 import { renderBillPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
-import { formatINR } from "@/lib/money";
+import { formatINR, rupeesToPaise } from "@/lib/money";
 import type { BillPdfInput } from "@/lib/pdf/generators";
+import { calculateElectricityWithSlabs } from "@/lib/services/billingService";
 import {
   buildRegularWhatsAppChatUrl,
   formatDisplayPhone,
@@ -71,6 +72,31 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
   const [voidModalOpen, setVoidModalOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editPast, setEditPast] = useState(
+    bill.past_reading !== null && bill.past_reading !== undefined ? String(bill.past_reading) : ""
+  );
+  const [editCurrent, setEditCurrent] = useState(
+    bill.current_reading !== null && bill.current_reading !== undefined ? String(bill.current_reading) : ""
+  );
+  const [editFreeUnits, setEditFreeUnits] = useState(String(bill.free_units_applied ?? 0));
+  const [editElecRateRupees, setEditElecRateRupees] = useState(
+    String(Number(bill.electricity_rate_paise ?? 0) / 100)
+  );
+  const [editElecRupees, setEditElecRupees] = useState(
+    String(Number(bill.electricity_amount_paise ?? 0) / 100)
+  );
+  const [editMaintRupees, setEditMaintRupees] = useState(
+    String(Number(bill.maintenance_amount_paise ?? 0) / 100)
+  );
+  const [editAdjRupees, setEditAdjRupees] = useState(
+    String(Number(bill.adjustment_amount_paise ?? 0) / 100)
+  );
+  const [editDueDate, setEditDueDate] = useState(bill.due_date ?? "");
+  const [editMaintWaived, setEditMaintWaived] = useState(Boolean(bill.maintenance_waived));
+  const [editElecWaived, setEditElecWaived] = useState(Boolean(bill.electricity_waived));
+  const [editWaiverReason, setEditWaiverReason] = useState(bill.waiver_reason ?? "");
+  const [editReason, setEditReason] = useState("");
   const [billActionBusy, setBillActionBusy] = useState(false);
   const [billActionError, setBillActionError] = useState<string | null>(null);
 
@@ -118,6 +144,97 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
     }
     router.push(`/units/${bill.unit_id}`);
     router.refresh();
+  }
+
+  function openEditModal() {
+    setBillActionError(null);
+    setEditPast(
+      bill.past_reading !== null && bill.past_reading !== undefined ? String(bill.past_reading) : ""
+    );
+    setEditCurrent(
+      bill.current_reading !== null && bill.current_reading !== undefined ? String(bill.current_reading) : ""
+    );
+    setEditFreeUnits(String(bill.free_units_applied ?? 0));
+    setEditElecRateRupees(String(Number(bill.electricity_rate_paise ?? 0) / 100));
+    setEditElecRupees(String(Number(bill.electricity_amount_paise ?? 0) / 100));
+    setEditMaintRupees(String(Number(bill.maintenance_amount_paise ?? 0) / 100));
+    setEditAdjRupees(String(Number(bill.adjustment_amount_paise ?? 0) / 100));
+    setEditDueDate(bill.due_date ?? "");
+    setEditMaintWaived(Boolean(bill.maintenance_waived));
+    setEditElecWaived(Boolean(bill.electricity_waived));
+    setEditWaiverReason(bill.waiver_reason ?? "");
+    setEditReason("");
+    setEditModalOpen(true);
+  }
+
+  function recalcEditElectricity(
+    nextPast = editPast,
+    nextCurr = editCurrent,
+    nextFree = editFreeUnits,
+    nextRate = editElecRateRupees,
+    nextWaived = editElecWaived
+  ) {
+    if (nextWaived) {
+      setEditElecRupees("0");
+      return;
+    }
+    if (nextPast.trim() === "" || nextCurr.trim() === "") return;
+    const p = Number(nextPast);
+    const c = Number(nextCurr);
+    if (!Number.isFinite(p) || !Number.isFinite(c) || c < p) return;
+    const rateP = rupeesToPaise(nextRate || "0");
+    const freeU = Math.max(0, Math.round(Number(nextFree || "0")));
+    const res = calculateElectricityWithSlabs(c - p, rateP, freeU);
+    setEditElecRupees(String(res.electricityAmountPaise / 100));
+  }
+
+  async function handleSaveEditBill(e: React.FormEvent) {
+    e.preventDefault();
+    setBillActionBusy(true);
+    setBillActionError(null);
+
+    try {
+      const pVal = editPast.trim() === "" ? null : Math.round(Number(editPast));
+      const cVal = editCurrent.trim() === "" ? null : Math.round(Number(editCurrent));
+      const freeVal = Math.max(0, Math.round(Number(editFreeUnits || "0")));
+      const consumed = pVal !== null && cVal !== null ? Math.max(0, cVal - pVal) : bill.units_consumed;
+      const freeApplied = consumed !== null ? Math.min(consumed, freeVal) : freeVal;
+      const chgUnits = consumed !== null ? Math.max(0, consumed - freeApplied) : null;
+
+      const res = await fetch(`/api/bills/${bill.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          past_reading: pVal,
+          current_reading: cVal,
+          units_consumed: consumed,
+          free_units_applied: freeApplied,
+          chargeable_units: chgUnits,
+          electricity_rate_paise: rupeesToPaise(editElecRateRupees || "0"),
+          electricity_amount_paise: editElecWaived ? 0 : rupeesToPaise(editElecRupees || "0"),
+          maintenance_amount_paise: editMaintWaived ? 0 : rupeesToPaise(editMaintRupees || "0"),
+          adjustment_amount_paise: rupeesToPaise(editAdjRupees || "0"),
+          due_date: editDueDate.trim() || null,
+          late_penalty_per_day_paise: Number(bill.late_penalty_per_day_paise ?? 0),
+          maintenance_waived: editMaintWaived,
+          electricity_waived: editElecWaived,
+          waiver_reason: editWaiverReason.trim() || null,
+          reason: editReason.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBillActionError(data.error || "Failed to update bill");
+        setBillActionBusy(false);
+        return;
+      }
+      setBillActionBusy(false);
+      setEditModalOpen(false);
+      router.refresh();
+    } catch (err) {
+      setBillActionError(err instanceof Error ? err.message : "Invalid numeric input");
+      setBillActionBusy(false);
+    }
   }
 
   function buildBillImageInput(): BillPdfInput {
@@ -562,6 +679,16 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
               Generate Another Bill
             </Link>
           )}
+          {canEditBill && bill.status !== "void" && (
+            <button
+              type="button"
+              onClick={openEditModal}
+              className="px-3.5 py-2 rounded-lg border border-sky-300 bg-sky-50 text-sky-900 text-xs font-semibold hover:bg-sky-100 flex items-center gap-1.5"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              Edit Bill
+            </button>
+          )}
           {canEditBill && bill.status !== "void" && totalPaid === 0 && (
             <button
               type="button"
@@ -613,6 +740,212 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
       )}
 
       {/* Inline Edit Phone Modal */}
+      {editModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveEditBill}
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-5 space-y-3.5 shadow-xl my-6"
+          >
+            <h3 className="text-base font-bold text-slate-900">
+              Edit Bill {bill.bill_number}
+            </h3>
+            {totalPaid > 0 && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                Payments already allocated: Maint {formatINR(bill.maintenance_paid_paise)} • Elec{" "}
+                {formatINR(bill.electricity_paid_paise)}. Edited amounts cannot go below paid amounts.
+              </p>
+            )}
+            {billActionError && (
+              <p className="text-xs text-rose-700 bg-rose-50 p-2 rounded-lg">{billActionError}</p>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Past Reading
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editPast}
+                  onChange={(e) => {
+                    setEditPast(e.target.value);
+                    recalcEditElectricity(e.target.value, editCurrent, editFreeUnits, editElecRateRupees, editElecWaived);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Curr Reading
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editCurrent}
+                  onChange={(e) => {
+                    setEditCurrent(e.target.value);
+                    recalcEditElectricity(editPast, e.target.value, editFreeUnits, editElecRateRupees, editElecWaived);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Free Units Slab
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editFreeUnits}
+                  onChange={(e) => {
+                    setEditFreeUnits(e.target.value);
+                    recalcEditElectricity(editPast, editCurrent, e.target.value, editElecRateRupees, editElecWaived);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Rate (₹/unit)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={editElecRateRupees}
+                  onChange={(e) => {
+                    setEditElecRateRupees(e.target.value);
+                    recalcEditElectricity(editPast, editCurrent, editFreeUnits, e.target.value, editElecWaived);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Electricity (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  disabled={editElecWaived}
+                  value={editElecWaived ? "0" : editElecRupees}
+                  onChange={(e) => setEditElecRupees(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm font-bold disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Maintenance (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  disabled={editMaintWaived}
+                  value={editMaintWaived ? "0" : editMaintRupees}
+                  onChange={(e) => setEditMaintRupees(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm font-bold disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Adjustment (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editAdjRupees}
+                  onChange={(e) => setEditAdjRupees(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Due Date
+                </label>
+                <input
+                  type="date"
+                  value={editDueDate}
+                  onChange={(e) => setEditDueDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5 pt-3">
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={editMaintWaived}
+                    onChange={(e) => setEditMaintWaived(e.target.checked)}
+                  />
+                  Waive Maintenance
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={editElecWaived}
+                    onChange={(e) => {
+                      setEditElecWaived(e.target.checked);
+                      recalcEditElectricity(editPast, editCurrent, editFreeUnits, editElecRateRupees, e.target.checked);
+                    }}
+                  />
+                  Waive Electricity
+                </label>
+              </div>
+            </div>
+
+            {(editMaintWaived || editElecWaived || editWaiverReason) && (
+              <input
+                type="text"
+                value={editWaiverReason}
+                onChange={(e) => setEditWaiverReason(e.target.value)}
+                placeholder="Waiver note (optional)"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+              />
+            )}
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Audit Reason for Edit *
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={editReason}
+                onChange={(e) => setEditReason(e.target.value)}
+                placeholder="e.g., Corrected meter reading / applied free slab"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={billActionBusy || editReason.trim().length < 3}
+                className="px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {billActionBusy ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {voidModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
           <form
