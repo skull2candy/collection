@@ -6,6 +6,7 @@ import {
   BarChart3,
   Building2,
   FileSpreadsheet,
+  Files,
   IndianRupee,
   LogOut,
   ReceiptText,
@@ -28,6 +29,7 @@ export function AppShell({ profile, children }: AppShellProps) {
   const navItems = [
     { href: "/dashboard", label: "Dashboard", shortLabel: "Reports", icon: BarChart3, show: true },
     { href: "/bill", label: "Generate Bill", shortLabel: "Bill", icon: ReceiptText, show: canBillOrImport },
+    { href: "/bills", label: "All Bills", shortLabel: "Bills", icon: Files, show: true },
     { href: "/collect", label: "Collect Payment", shortLabel: "Collect", icon: IndianRupee, show: true },
     { href: "/units", label: "Buildings & Units", shortLabel: "Units", icon: Building2, show: true },
     { href: "/import", label: "Excel Import & Review", shortLabel: "Import", icon: FileSpreadsheet, show: canBillOrImport },
