@@ -16,7 +16,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
+import { renderBillPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
 import { formatINR } from "@/lib/money";
+import type { BillPdfInput } from "@/lib/pdf/generators";
 import {
   buildRegularWhatsAppChatUrl,
   formatDisplayPhone,
@@ -118,48 +120,90 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
     router.refresh();
   }
 
-  async function handleSharePdf() {
+  function buildBillImageInput(): BillPdfInput {
+    return {
+      billNumber: bill.bill_number,
+      buildingName: bill.building?.name ?? "",
+      buildingAddress: bill.building?.address,
+      unitNumber: bill.unit?.unit_number ?? "unit",
+      unitType: bill.unit?.unit_type ?? "flat",
+      billingPeriod: bill.billing_period,
+      classification: bill.classification,
+      status: bill.status,
+      issuedAt: bill.issued_at,
+      dueDate: bill.due_date,
+      latePenaltyPerDayPaise: Number(bill.late_penalty_per_day_paise ?? 0),
+      pastReading: bill.past_reading,
+      currentReading: bill.current_reading,
+      unitsConsumed: bill.units_consumed,
+      electricityRatePaise: Number(bill.electricity_rate_paise ?? 0),
+      electricityAmountPaise: Number(bill.electricity_amount_paise ?? 0),
+      maintenanceAmountPaise: Number(bill.maintenance_amount_paise ?? 0),
+      adjustmentAmountPaise: Number(bill.adjustment_amount_paise ?? 0),
+      priorDuesPaise: Number(bill.prior_dues_paise ?? 0),
+      totalCurrentPaise: Number(bill.total_current_paise ?? 0),
+      electricityPaidPaise: Number(bill.electricity_paid_paise ?? 0),
+      maintenancePaidPaise: Number(bill.maintenance_paid_paise ?? 0),
+      adjustmentPaidPaise: Number(bill.adjustment_paid_paise ?? 0),
+      maintenanceWaived: Boolean(bill.maintenance_waived),
+      electricityWaived: Boolean(bill.electricity_waived),
+      waiverReason: bill.waiver_reason,
+      recipientName: savedRecipient?.contact?.full_name ?? bill.recipient_name_snapshot,
+      recipientRole: savedRecipient?.role ?? bill.recipient_role_snapshot,
+      recipientWhatsapp: formatDisplayPhone(
+        savedRecipient?.contact?.whatsapp_number ?? bill.recipient_whatsapp_snapshot
+      ),
+      paymentInstructions: bill.building?.payment_instructions ?? "",
+      meterNote: bill.unit?.meter_note,
+      hasMismatch: bill.has_arithmetic_mismatch,
+      mismatchDetails: bill.mismatch_details,
+    };
+  }
+
+  async function handleSharePng() {
     setSharing(true);
     setShareNote(null);
     try {
-      const resp = await fetch(pdfUrl);
-      if (!resp.ok) throw new Error("Unable to fetch PDF");
-      const blob = await resp.blob();
-      const fileName = `${bill.bill_number}-${bill.unit?.unit_number ?? "unit"}.pdf`.replace(
+      const blob = await renderBillPngBlob(buildBillImageInput());
+      const fileName = `${bill.bill_number}-${bill.unit?.unit_number ?? "unit"}.png`.replace(
         /[^a-zA-Z0-9._-]/g,
         "_"
       );
-      const pdfFile = new File([blob], fileName, { type: "application/pdf" });
-
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.share === "function" &&
-        (!navigator.canShare || navigator.canShare({ files: [pdfFile] }))
-      ) {
-        await navigator.share({
-          title: `${bill.building?.name} ${bill.unit?.unit_number} — ${formatPeriodLabel(bill.billing_period)} Bill`,
-          files: [pdfFile],
-        });
-        setShareNote("Native share menu opened with the PDF file.");
-      } else {
-        // Fallback for desktop browsers that do not support Web Share Level 2 file sharing
-        const a = document.createElement("a");
-        a.href = pdfDownloadUrl;
-        a.download = fileName;
-        a.click();
-        setShareNote(
-          "This browser doesn't support native file sharing — PDF downloaded instead. Use Open Tenant/Owner Chat to attach it in regular WhatsApp."
-        );
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
+      const outcome = await shareOrDownloadPngBlob(
+        blob,
+        fileName,
+        `${bill.building?.name} ${bill.unit?.unit_number} — ${formatPeriodLabel(bill.billing_period)} Bill`
+      );
+      if (outcome === "shared") {
+        setShareNote("Native share menu opened with the PNG image.");
+      } else if (outcome === "cancelled") {
         setShareNote("Share cancelled.");
       } else {
-        setShareNote("Could not open share sheet. Use Download PDF below.");
+        setShareNote(
+          "This browser doesn't support native file sharing — PNG image downloaded instead. Use Open Tenant/Owner Chat to attach it in regular WhatsApp."
+        );
       }
+    } catch {
+      setShareNote("Could not generate PNG image. Use Download PNG or Printable A4 PDF below.");
     } finally {
       setSharing(false);
     }
+  }
+
+  async function handleDownloadPng() {
+    setShareNote(null);
+    const blob = await renderBillPngBlob(buildBillImageInput());
+    const fileName = `${bill.bill_number}-${bill.unit?.unit_number ?? "unit"}.png`.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setShareNote("PNG image downloaded. Use Open Tenant/Owner Chat to attach it in regular WhatsApp.");
   }
 
   async function handleSavePhone(e: React.FormEvent) {
@@ -340,25 +384,26 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
           )}
         </div>
 
-        {/* Share PDF vs Chat Actions (strictly separated) */}
+        {/* Share PNG Image vs Chat Actions (strictly separated) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <button
             type="button"
-            onClick={handleSharePdf}
+            onClick={handleSharePng}
             disabled={sharing}
             className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition"
           >
             <Share2 className="w-4 h-4" />
-            {sharing ? "Preparing PDF..." : "Share PDF (Choose WhatsApp)"}
+            {sharing ? "Preparing Image..." : "Share PNG Image (WhatsApp)"}
           </button>
 
-          <a
-            href={pdfDownloadUrl}
+          <button
+            type="button"
+            onClick={handleDownloadPng}
             className="w-full py-3.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition"
           >
             <Download className="w-4 h-4" />
-            Download PDF (Fallback)
-          </a>
+            Download PNG Image
+          </button>
         </div>
 
         {/* Separate Saved-Number Chat Actions */}
@@ -473,6 +518,13 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
           >
             <Printer className="w-3.5 h-3.5" />
             Open Printable A4 PDF
+          </a>
+          <a
+            href={pdfDownloadUrl}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Download A4 PDF
           </a>
           {totalRem > 0 && bill.status !== "void" && (
             <Link

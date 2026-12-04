@@ -13,7 +13,9 @@ import {
   Users,
 } from "lucide-react";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
+import { renderReceiptPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
 import { formatINR, rupeesToPaise } from "@/lib/money";
+import type { ReceiptPdfInput } from "@/lib/pdf/generators";
 import type { PendingPayerItem } from "@/lib/services/collectionService";
 import { buildRegularWhatsAppChatUrl, formatDisplayPhone } from "@/lib/whatsapp";
 import type { PaymentMode, UserRole } from "@/types/domain";
@@ -132,6 +134,7 @@ export function CollectorClient({
   const [receiptResult, setReceiptResult] = useState<{
     collectionId: string;
     receiptNumber: string;
+    payload?: ReceiptPdfInput;
   } | null>(null);
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [reversalReason, setReversalReason] = useState("");
@@ -321,6 +324,19 @@ export function CollectorClient({
         collectionId: data.collectionId,
         receiptNumber: data.receiptNumber,
       });
+      // Pre-fetch full receipt breakdown so Share PNG executes immediately inside tap gesture
+      fetch(`/api/receipts/${data.collectionId}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((rd) => {
+          if (rd?.receipt) {
+            setReceiptResult((prev) =>
+              prev && prev.collectionId === data.collectionId
+                ? { ...prev, payload: rd.receipt }
+                : prev
+            );
+          }
+        })
+        .catch(() => {});
       setReferenceNumber("");
       setNotes("");
       setIdempotencyKey("");
@@ -361,23 +377,37 @@ export function CollectorClient({
       .catch(() => {});
   }
 
-  async function shareReceiptPdf(collectionId: string, receiptNumber: string) {
-    const url = `/api/receipts/${collectionId}/pdf`;
-    const resp = await fetch(url);
-    const blob = await resp.blob();
-    const file = new File([blob], `${receiptNumber}.pdf`, { type: "application/pdf" });
-    if (
-      typeof navigator !== "undefined" &&
-      typeof navigator.share === "function" &&
-      (!navigator.canShare || navigator.canShare({ files: [file] }))
-    ) {
-      await navigator.share({ title: `Receipt ${receiptNumber}`, files: [file] });
-    } else {
-      const a = document.createElement("a");
-      a.href = `${url}?download=1`;
-      a.download = `${receiptNumber}.pdf`;
-      a.click();
+  async function shareOrDownloadReceiptPng(
+    collectionId: string,
+    receiptNumber: string,
+    mode: "share" | "download",
+    preloaded?: ReceiptPdfInput
+  ) {
+    let payload = preloaded;
+    if (!payload) {
+      const resp = await fetch(`/api/receipts/${collectionId}`);
+      if (!resp.ok) {
+        setError("Could not load receipt details for PNG export.");
+        return;
+      }
+      const d = await resp.json();
+      payload = d.receipt as ReceiptPdfInput;
     }
+    const blob = await renderReceiptPngBlob(payload);
+    const fileName = `${receiptNumber}-${payload.unitNumber}.png`.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    );
+    if (mode === "download") {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return;
+    }
+    await shareOrDownloadPngBlob(blob, fileName, `Receipt ${receiptNumber}`);
   }
 
   const filteredPending = useMemo(() => {
@@ -668,27 +698,40 @@ export function CollectorClient({
             <button
               type="button"
               onClick={() =>
-                shareReceiptPdf(receiptResult.collectionId, receiptResult.receiptNumber)
+                shareOrDownloadReceiptPng(
+                  receiptResult.collectionId,
+                  receiptResult.receiptNumber,
+                  "share",
+                  receiptResult.payload
+                )
               }
               className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
             >
               <Share2 className="w-4 h-4" />
-              Share Receipt PDF
+              Share Receipt PNG (WhatsApp)
             </button>
-            <a
-              href={`/api/receipts/${receiptResult.collectionId}/pdf?download=1`}
+            <button
+              type="button"
+              onClick={() =>
+                shareOrDownloadReceiptPng(
+                  receiptResult.collectionId,
+                  receiptResult.receiptNumber,
+                  "download",
+                  receiptResult.payload
+                )
+              }
               className="px-4 py-2.5 rounded-xl bg-white text-slate-900 font-semibold text-xs flex items-center gap-1.5"
             >
               <Download className="w-4 h-4" />
-              Download Receipt PDF
-            </a>
+              Download Receipt PNG
+            </button>
             <a
               href={`/api/receipts/${receiptResult.collectionId}/pdf`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 py-2.5 rounded-xl border border-emerald-400/50 text-white font-semibold text-xs"
             >
-              Open A4 PDF
+              Printable A4 PDF
             </a>
           </div>
         </div>
@@ -1054,6 +1097,20 @@ export function CollectorClient({
                   <span className="text-base font-bold text-slate-900 mr-2">
                     {formatINR(c.amount_paise)}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => shareOrDownloadReceiptPng(c.id, c.receipt_number, "share")}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                  >
+                    Share PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareOrDownloadReceiptPng(c.id, c.receipt_number, "download")}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
+                  >
+                    PNG
+                  </button>
                   <a
                     href={`/api/receipts/${c.id}/pdf`}
                     target="_blank"
