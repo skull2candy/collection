@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Download, Filter, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  Download,
+  Filter,
+  RefreshCw,
+  Wallet,
+} from "lucide-react";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
 import type { ReportType } from "@/lib/services/reportService";
@@ -19,6 +29,12 @@ interface DashboardPayload {
     confirmedMaintDuePaise: number;
     confirmedElecDuePaise: number;
     unreconciledImportedPaise: number;
+    collectionRatePct: number;
+    overduePaise: number;
+    overdueBillsCount: number;
+    reviewBillsCount: number;
+    unitsCount: number;
+    vacantUnitsCount: number;
   };
   charts: {
     monthlyChart: Array<{
@@ -26,18 +42,44 @@ interface DashboardPayload {
       billedPaise: number;
       collectedPaise: number;
     }>;
+    paymentModeBreakdown: {
+      cashPaise: number;
+      upiPaise: number;
+      bankTransferPaise: number;
+      chequePaise: number;
+    };
     buildingDuesChart: Array<{
       buildingId: string;
       buildingName: string;
+      totalBilledPaise: number;
+      totalCollectedPaise: number;
+      collectionRatePct: number;
       confirmedOutstandingPaise: number;
       unreconciledImportedPaise: number;
     }>;
   };
+  topOverdueUnits: Array<{
+    billId: string;
+    billNumber: string;
+    buildingId: string;
+    buildingName: string;
+    unitId: string;
+    unitNumber: string;
+    ownerName: string;
+    tenantName: string;
+    billingPeriod: string;
+    dueDate: string | null;
+    isOverdue: boolean;
+    maintenanceDuePaise: number;
+    electricityDuePaise: number;
+    totalDuePaise: number;
+  }>;
   reports: {
     buildingSummary: Array<{
       buildingId: string;
       buildingName: string;
       billsCount: number;
+      collectionRatePct: number;
       maintenanceBilledPaise: number;
       electricityBilledPaise: number;
       totalBilledPaise: number;
@@ -55,12 +97,15 @@ interface DashboardPayload {
     collectorSummary: any[];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     outstandingDues: any[];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    billsRegister: any[];
   };
 }
 
 const REPORT_TABS: Array<{ id: ReportType; label: string }> = [
   { id: "building_summary", label: "Building Summary" },
   { id: "outstanding_dues", label: "Outstanding Dues" },
+  { id: "bills_register", label: "Issued Bills Register" },
   { id: "daily_collections", label: "Daily Collections" },
   { id: "collector_summary", label: "Collector Summary" },
   { id: "flat_ledger", label: "Flat Ledger" },
@@ -134,6 +179,15 @@ export function DashboardClient({
     )
   );
 
+  const modeTotals = data.charts.paymentModeBreakdown;
+  const totalModePaise = Math.max(
+    1,
+    modeTotals.cashPaise +
+      modeTotals.upiPaise +
+      modeTotals.bankTransferPaise +
+      modeTotals.chequePaise
+  );
+
   return (
     <div className="space-y-6">
       {/* Header & Filters */}
@@ -142,13 +196,19 @@ export function DashboardClient({
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-sky-600" />
-              Management Dashboard & Reports
+              In-Depth Management Dashboard & Reports
             </h1>
             <p className="text-xs sm:text-sm text-slate-500">
-              INR ledger totals with Maintenance & Electricity breakout (Asia/Kolkata).
+              Live INR collection performance, building drill-down, overdue watchlist, and typed Excel exports.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/collect?tab=pending"
+              className="px-3 py-2 rounded-xl border border-sky-300 bg-sky-50 text-sky-800 text-xs font-bold hover:bg-sky-100"
+            >
+              Who Needs to Pay
+            </Link>
             <button
               type="button"
               onClick={refreshData}
@@ -256,8 +316,8 @@ export function DashboardClient({
         </div>
       </div>
 
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 6 Executive KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Total Billed
@@ -272,9 +332,14 @@ export function DashboardClient({
         </div>
 
         <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-            Total Collected
-          </p>
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+              Total Collected
+            </p>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+              {data.cards.collectionRatePct}% Rate
+            </span>
+          </div>
           <p className="text-2xl font-extrabold text-emerald-800 mt-1">
             {formatINR(data.cards.totalCollectedPaise)}
           </p>
@@ -308,10 +373,47 @@ export function DashboardClient({
             Missing receipt evidence in Excel workbooks
           </p>
         </div>
+
+        <div className="bg-rose-50/60 rounded-2xl border border-rose-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wider text-rose-800">
+              Overdue Past Due Date
+            </p>
+            <Clock className="w-4 h-4 text-rose-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-rose-900 mt-1">
+            {formatINR(data.cards.overduePaise)}
+          </p>
+          <p className="text-xs text-rose-800 mt-1.5">
+            {data.cards.overdueBillsCount} unpaid bills past due date (IST)
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Portfolio & Review Health
+            </p>
+            {data.cards.reviewBillsCount > 0 ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            )}
+          </div>
+          <p className="text-2xl font-extrabold text-slate-900 mt-1">
+            {data.cards.unitsCount} Units
+          </p>
+          <p className="text-xs text-slate-600 mt-1.5">
+            {data.cards.vacantUnitsCount} vacant •{" "}
+            <Link href="/import" className="text-amber-700 font-semibold hover:underline">
+              {data.cards.reviewBillsCount} bills need review
+            </Link>
+          </p>
+        </div>
       </div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {/* Charts + Payment Mode Mix */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
           <h2 className="text-sm font-bold text-slate-900">
             Monthly Billed vs Collected
@@ -325,8 +427,7 @@ export function DashboardClient({
                   <div className="flex justify-between text-xs font-medium">
                     <span>{formatPeriodLabel(m.month)}</span>
                     <span className="text-slate-600">
-                      Billed {formatINR(m.billedPaise)} / Collected{" "}
-                      {formatINR(m.collectedPaise)}
+                      {formatINR(m.billedPaise)} / {formatINR(m.collectedPaise)}
                     </span>
                   </div>
                   <div className="space-y-1">
@@ -356,7 +457,7 @@ export function DashboardClient({
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900">
-              Building-wise Dues (Click bar to drill down)
+              Building Dues & Collection % (Click to drill down)
             </h2>
             {buildingId && (
               <button
@@ -364,11 +465,11 @@ export function DashboardClient({
                 onClick={() => setBuildingId("")}
                 className="text-xs font-semibold text-sky-700 hover:underline"
               >
-                Clear Drill-down
+                Clear
               </button>
             )}
           </div>
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {data.charts.buildingDuesChart.map((b) => {
               const total =
                 b.confirmedOutstandingPaise + b.unreconciledImportedPaise;
@@ -377,21 +478,23 @@ export function DashboardClient({
                 <button
                   key={b.buildingId}
                   type="button"
-                  onClick={() =>
-                    setBuildingId(selected ? "" : b.buildingId)
-                  }
+                  onClick={() => setBuildingId(selected ? "" : b.buildingId)}
                   className={`w-full text-left p-2 rounded-xl transition ${
                     selected ? "bg-sky-50 ring-1 ring-sky-300" : "hover:bg-slate-50"
                   }`}
                 >
                   <div className="flex justify-between text-xs font-semibold mb-1">
-                    <span className="text-slate-800">{b.buildingName}</span>
+                    <span className="text-slate-800">
+                      {b.buildingName}{" "}
+                      <span className="text-[10px] text-emerald-700">
+                        ({b.collectionRatePct}%)
+                      </span>
+                    </span>
                     <span className="text-slate-700">
-                      Confirmed {formatINR(b.confirmedOutstandingPaise)} • Unreconciled{" "}
-                      {formatINR(b.unreconciledImportedPaise)}
+                      {formatINR(b.confirmedOutstandingPaise + b.unreconciledImportedPaise)}
                     </span>
                   </div>
-                  <div className="h-3 rounded-full bg-slate-100 overflow-hidden flex">
+                  <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden flex">
                     <div
                       className="h-full bg-sky-600"
                       style={{
@@ -411,9 +514,122 @@ export function DashboardClient({
             })}
           </div>
         </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+            <Wallet className="w-4 h-4 text-emerald-600" />
+            Payment Mode Mix
+          </h2>
+          <div className="space-y-2.5 text-xs">
+            {[
+              { label: "UPI", paise: modeTotals.upiPaise, color: "bg-emerald-600" },
+              { label: "Cash", paise: modeTotals.cashPaise, color: "bg-sky-600" },
+              { label: "Bank Transfer", paise: modeTotals.bankTransferPaise, color: "bg-indigo-600" },
+              { label: "Cheque", paise: modeTotals.chequePaise, color: "bg-amber-500" },
+            ].map((m) => (
+              <div key={m.label} className="space-y-1">
+                <div className="flex justify-between font-medium">
+                  <span>{m.label}</span>
+                  <span>
+                    {formatINR(m.paise)} (
+                    {data.cards.totalCollectedPaise > 0
+                      ? Math.round((m.paise / totalModePaise) * 100)
+                      : 0}
+                    %)
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${m.color}`}
+                    style={{
+                      width: `${
+                        data.cards.totalCollectedPaise > 0
+                          ? Math.max(2, (m.paise / totalModePaise) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* 5 Reports Tabs & Table */}
+      {/* Top Overdue / Highest Unpaid Watchlist */}
+      {data.topOverdueUnits.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">
+              Top Unpaid & Overdue Watchlist (Tenants & Owners)
+            </h2>
+            <Link
+              href="/collect?tab=pending"
+              className="text-xs font-semibold text-sky-700 hover:underline"
+            >
+              View All Need to Pay →
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-100 text-slate-600 uppercase">
+                <tr>
+                  <th className="px-3 py-2">Building • Unit</th>
+                  <th className="px-3 py-2">Tenant / Owner</th>
+                  <th className="px-3 py-2">Bill #</th>
+                  <th className="px-3 py-2">Due Date</th>
+                  <th className="px-3 py-2 text-right">Maint Due</th>
+                  <th className="px-3 py-2 text-right">Elec Due</th>
+                  <th className="px-3 py-2 text-right">Total Due</th>
+                  <th className="px-3 py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.topOverdueUnits.map((u) => (
+                  <tr key={u.billId} className="hover:bg-slate-50">
+                    <td className="px-3 py-2 font-bold">
+                      <Link href={`/units/${u.unitId}`} className="hover:text-sky-700">
+                        {u.buildingName} • {u.unitNumber}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2 text-slate-600">
+                      {u.tenantName || u.ownerName || "Unassigned"}
+                    </td>
+                    <td className="px-3 py-2 font-mono">{u.billNumber}</td>
+                    <td className="px-3 py-2">
+                      {u.dueDate ? formatDateIST(u.dueDate) : "—"}
+                      {u.isOverdue && (
+                        <span className="ml-1 text-[10px] font-bold text-rose-700">
+                          OVERDUE
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right">{formatINR(u.maintenanceDuePaise)}</td>
+                    <td className="px-3 py-2 text-right">{formatINR(u.electricityDuePaise)}</td>
+                    <td className="px-3 py-2 text-right font-bold">{formatINR(u.totalDuePaise)}</td>
+                    <td className="px-3 py-2 flex gap-2">
+                      <Link
+                        href={`/bills/${u.billId}`}
+                        className="text-sky-700 font-semibold hover:underline"
+                      >
+                        Bill
+                      </Link>
+                      <Link
+                        href={`/collect?buildingId=${u.buildingId}&unitId=${u.unitId}`}
+                        className="text-emerald-700 font-semibold hover:underline"
+                      >
+                        Collect
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 6 Report Tabs & Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap gap-2 bg-slate-50">
           {REPORT_TABS.map((t) => (
@@ -443,6 +659,7 @@ export function DashboardClient({
                   <th className="px-3 py-2.5 text-right">Elec Billed</th>
                   <th className="px-3 py-2.5 text-right">Maint Coll.</th>
                   <th className="px-3 py-2.5 text-right">Elec Coll.</th>
+                  <th className="px-3 py-2.5 text-right">Rate</th>
                   <th className="px-3 py-2.5 text-right">Confirmed Due</th>
                   <th className="px-3 py-2.5 text-right">Unreconciled</th>
                 </tr>
@@ -456,6 +673,7 @@ export function DashboardClient({
                     <td className="px-3 py-2.5 text-right">{formatINR(r.electricityBilledPaise)}</td>
                     <td className="px-3 py-2.5 text-right text-emerald-700">{formatINR(r.maintenanceCollectedPaise)}</td>
                     <td className="px-3 py-2.5 text-right text-emerald-700">{formatINR(r.electricityCollectedPaise)}</td>
+                    <td className="px-3 py-2.5 text-right font-semibold">{r.collectionRatePct}%</td>
                     <td className="px-3 py-2.5 text-right font-bold">{formatINR(r.confirmedOutstandingPaise)}</td>
                     <td className="px-3 py-2.5 text-right text-amber-800">{formatINR(r.unreconciledImportedPaise)}</td>
                   </tr>
@@ -470,6 +688,7 @@ export function DashboardClient({
                 <tr>
                   <th className="px-3 py-2.5">Building</th>
                   <th className="px-3 py-2.5">Unit</th>
+                  <th className="px-3 py-2.5">Tenant / Owner</th>
                   <th className="px-3 py-2.5">Bill #</th>
                   <th className="px-3 py-2.5">Period</th>
                   <th className="px-3 py-2.5">Verification</th>
@@ -483,12 +702,59 @@ export function DashboardClient({
                   <tr key={r.billId} className="hover:bg-slate-50">
                     <td className="px-3 py-2.5">{r.buildingName}</td>
                     <td className="px-3 py-2.5 font-bold">{r.unitNumber}</td>
-                    <td className="px-3 py-2.5">{r.billNumber}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{r.tenantName || r.ownerName || "—"}</td>
+                    <td className="px-3 py-2.5">
+                      <Link href={`/bills/${r.billId}`} className="text-sky-700 hover:underline font-mono">
+                        {r.billNumber}
+                      </Link>
+                    </td>
                     <td className="px-3 py-2.5">{formatPeriodLabel(r.billingPeriod)}</td>
                     <td className="px-3 py-2.5 uppercase">{r.verificationStatus}</td>
                     <td className="px-3 py-2.5 text-right">{formatINR(r.maintenanceDuePaise)}</td>
                     <td className="px-3 py-2.5 text-right">{formatINR(r.electricityDuePaise)}</td>
                     <td className="px-3 py-2.5 text-right font-bold">{formatINR(r.totalDuePaise)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {activeTab === "bills_register" && (
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-100 text-slate-600 uppercase">
+                <tr>
+                  <th className="px-3 py-2.5">Bill #</th>
+                  <th className="px-3 py-2.5">Building • Unit</th>
+                  <th className="px-3 py-2.5">Period</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Maint</th>
+                  <th className="px-3 py-2.5 text-right">Elec</th>
+                  <th className="px-3 py-2.5 text-right">Billed</th>
+                  <th className="px-3 py-2.5 text-right">Paid</th>
+                  <th className="px-3 py-2.5 text-right">Remaining</th>
+                  <th className="px-3 py-2.5">Manage</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.reports.billsRegister.map((r) => (
+                  <tr key={r.billId} className="hover:bg-slate-50">
+                    <td className="px-3 py-2.5 font-mono font-bold">{r.billNumber}</td>
+                    <td className="px-3 py-2.5">{r.buildingName} • {r.unitNumber}</td>
+                    <td className="px-3 py-2.5">{formatPeriodLabel(r.billingPeriod)}</td>
+                    <td className="px-3 py-2.5 uppercase">{r.status.replace(/_/g, " ")}</td>
+                    <td className="px-3 py-2.5 text-right">{formatINR(r.maintenanceAmountPaise)}</td>
+                    <td className="px-3 py-2.5 text-right">{formatINR(r.electricityAmountPaise)}</td>
+                    <td className="px-3 py-2.5 text-right font-semibold">{formatINR(r.totalCurrentPaise)}</td>
+                    <td className="px-3 py-2.5 text-right text-emerald-700">{formatINR(r.paidPaise)}</td>
+                    <td className="px-3 py-2.5 text-right font-bold">{formatINR(r.remainingPaise)}</td>
+                    <td className="px-3 py-2.5">
+                      <Link
+                        href={`/bills/${r.billId}`}
+                        className="text-sky-700 font-semibold hover:underline"
+                      >
+                        Open / Reverse / Delete
+                      </Link>
+                    </td>
                   </tr>
                 ))}
               </tbody>

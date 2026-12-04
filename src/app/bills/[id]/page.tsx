@@ -49,6 +49,7 @@ export default async function BillDetailPage({
         bill={bill}
         banner={banner}
         canEditBill={profile.role === "admin" || profile.role === "billing_staff"}
+        isAdmin={profile.role === "admin"}
       />
     </AppShell>
   );

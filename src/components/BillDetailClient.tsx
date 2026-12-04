@@ -11,7 +11,9 @@ import {
   IndianRupee,
   MessageCircle,
   Printer,
+  RotateCcw,
   Share2,
+  Trash2,
 } from "lucide-react";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
@@ -39,9 +41,10 @@ interface BillDetailProps {
   bill: any;
   banner?: string | null;
   canEditBill: boolean;
+  isAdmin?: boolean;
 }
 
-export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps) {
+export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }: BillDetailProps) {
   const router = useRouter();
   const occupancies = (bill.unit?.occupancies ?? []) as OccupancyContact[];
   const currentOwner = occupancies.find((o) => o.is_current && o.role === "owner");
@@ -63,6 +66,11 @@ export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps)
   } | null>(null);
   const [savingPhone, setSavingPhone] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [voidModalOpen, setVoidModalOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [billActionBusy, setBillActionBusy] = useState(false);
+  const [billActionError, setBillActionError] = useState<string | null>(null);
 
   const pdfUrl = `/api/bills/${bill.id}/pdf`;
   const pdfDownloadUrl = `/api/bills/${bill.id}/pdf?download=1`;
@@ -71,6 +79,44 @@ export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps)
   const elecRem = Math.max(0, Number(bill.electricity_amount_paise) - Number(bill.electricity_paid_paise));
   const adjRem = Math.max(0, Number(bill.adjustment_amount_paise) - Number(bill.adjustment_paid_paise));
   const totalRem = maintRem + elecRem + adjRem;
+  const totalPaid =
+    Number(bill.maintenance_paid_paise) +
+    Number(bill.electricity_paid_paise) +
+    Number(bill.adjustment_paid_paise);
+
+  async function handleVoidBill(e: React.FormEvent) {
+    e.preventDefault();
+    setBillActionBusy(true);
+    setBillActionError(null);
+    const res = await fetch(`/api/bills/${bill.id}/reverse`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: voidReason.trim() }),
+    });
+    const data = await res.json();
+    setBillActionBusy(false);
+    if (!res.ok) {
+      setBillActionError(data.error || "Failed to void/reverse bill");
+      return;
+    }
+    setVoidModalOpen(false);
+    setVoidReason("");
+    router.refresh();
+  }
+
+  async function handleDeleteBill() {
+    setBillActionBusy(true);
+    setBillActionError(null);
+    const res = await fetch(`/api/bills/${bill.id}`, { method: "DELETE" });
+    const data = await res.json();
+    setBillActionBusy(false);
+    if (!res.ok) {
+      setBillActionError(data.error || "Failed to delete bill");
+      return;
+    }
+    router.push(`/units/${bill.unit_id}`);
+    router.refresh();
+  }
 
   async function handleSharePdf() {
     setSharing(true);
@@ -428,7 +474,7 @@ export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps)
             <Printer className="w-3.5 h-3.5" />
             Open Printable A4 PDF
           </a>
-          {totalRem > 0 && (
+          {totalRem > 0 && bill.status !== "void" && (
             <Link
               href={`/collect?buildingId=${bill.building_id}&unitId=${bill.unit_id}`}
               className="px-3.5 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 flex items-center gap-1.5"
@@ -450,6 +496,32 @@ export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps)
             >
               Generate Another Bill
             </Link>
+          )}
+          {canEditBill && bill.status !== "void" && totalPaid === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setBillActionError(null);
+                setVoidModalOpen(true);
+              }}
+              className="px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reverse / Void Bill
+            </button>
+          )}
+          {isAdmin && totalPaid === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setBillActionError(null);
+                setDeleteConfirmOpen(true);
+              }}
+              className="px-3.5 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 flex items-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete Bill
+            </button>
           )}
         </div>
       </div>
@@ -476,6 +548,83 @@ export function BillDetailClient({ bill, banner, canEditBill }: BillDetailProps)
       )}
 
       {/* Inline Edit Phone Modal */}
+      {voidModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleVoidBill}
+            className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-5 space-y-4 shadow-xl"
+          >
+            <h3 className="text-base font-bold text-slate-900">
+              Reverse / Void Bill {bill.bill_number}
+            </h3>
+            <p className="text-xs text-slate-600">
+              Voiding marks this bill as void with an audit trail, restores the unit&apos;s previous approved meter reading, and allows issuing a corrected regular bill for {formatPeriodLabel(bill.billing_period)}.
+            </p>
+            {billActionError && (
+              <p className="text-xs text-rose-700 bg-rose-50 p-2 rounded-lg">{billActionError}</p>
+            )}
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              placeholder="Reason (e.g., Wrong reading entered)"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setVoidModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={billActionBusy || voidReason.trim().length < 3}
+                className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {billActionBusy ? "Voiding..." : "Confirm Void Bill"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {deleteConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-5 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-rose-900">
+              Permanently Delete {bill.bill_number}?
+            </h3>
+            <p className="text-xs text-slate-600">
+              This removes the unpaid bill permanently and restores the unit&apos;s prior meter reading. Only bills without receipt allocation history can be deleted.
+            </p>
+            {billActionError && (
+              <p className="text-xs text-rose-700 bg-rose-50 p-2 rounded-lg">{billActionError}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={billActionBusy}
+                onClick={handleDeleteBill}
+                className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {billActionBusy ? "Deleting..." : "Delete Permanently"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {editingContact && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
           <form

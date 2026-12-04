@@ -16,7 +16,7 @@ export interface ReportExportPayload {
   title: string;
   subtitle?: string;
   columns: ReportColumn[];
-  rows: Array<Record<string, string | number | null | undefined>>;
+  rows: Array<Record<string, string | number | boolean | null | undefined>>;
 }
 
 function toExcelDate(isoDate: string): Date | string {

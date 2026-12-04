@@ -27,10 +27,12 @@ async function setupPgWithMigrations() {
   const m1 = readFileSync(path.resolve("supabase/migrations/0001_initial_schema.sql"), "utf8");
   const m2 = readFileSync(path.resolve("supabase/migrations/0002_rpc_and_rls.sql"), "utf8");
   const m3 = readFileSync(path.resolve("supabase/migrations/0003_seed_buildings.sql"), "utf8");
+  const m4 = readFileSync(path.resolve("supabase/migrations/0004_bill_void_and_delete.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
   await db.exec(m3);
+  await db.exec(m4);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -222,5 +224,36 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
     );
     expect(afterRev.rows[0].status).toBe("issued");
     expect(Number(afterRev.rows[0].maintenance_paid_paise)).toBe(0);
+
+    // 12. Test voiding the unpaid bill restores last_approved_reading (1145 -> 1000) and allows re-issuing
+    await db.query(`SELECT * FROM public.void_or_delete_bill($1, $2, 'void', 'Wrong reading test')`, [
+      billId,
+      adminId,
+    ]);
+    const voidedCheck = await db.query<{ status: string }>(`SELECT status FROM bills WHERE id = $1`, [billId]);
+    expect(voidedCheck.rows[0].status).toBe("void");
+    const unitRestored = await db.query<{ last_approved_reading: number }>(
+      `SELECT last_approved_reading FROM units WHERE id = $1`,
+      [unitId]
+    );
+    expect(unitRestored.rows[0].last_approved_reading).toBe(1000);
+
+    // 13. Issue a fresh bill for 2027-01 and permanently delete it
+    const fresh = await db.query<{ bill_id: string }>(
+      `SELECT bill_id FROM public.issue_bill($1, '2027-01', 1000, 1100, 100, 800, 80000, 150000, 0, 0, '2027-02-07', 20000, false, false, NULL, 'combined', false, NULL, $2, 'regular', NULL)`,
+      [unitId, adminId]
+    );
+    const freshId = fresh.rows[0].bill_id;
+    await db.query(`SELECT * FROM public.void_or_delete_bill($1, $2, 'delete', NULL)`, [
+      freshId,
+      adminId,
+    ]);
+    const deletedCheck = await db.query(`SELECT id FROM bills WHERE id = $1`, [freshId]);
+    expect(deletedCheck.rows.length).toBe(0);
+    const unitRestoredAgain = await db.query<{ last_approved_reading: number }>(
+      `SELECT last_approved_reading FROM units WHERE id = $1`,
+      [unitId]
+    );
+    expect(unitRestoredAgain.rows[0].last_approved_reading).toBe(1000);
   });
 });

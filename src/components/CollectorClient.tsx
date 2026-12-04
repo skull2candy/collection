@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   Download,
   IndianRupee,
+  MessageCircle,
   RotateCcw,
+  Search,
   Share2,
+  Users,
 } from "lucide-react";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import { formatINR, rupeesToPaise } from "@/lib/money";
+import type { PendingPayerItem } from "@/lib/services/collectionService";
+import { buildRegularWhatsAppChatUrl, formatDisplayPhone } from "@/lib/whatsapp";
 import type { PaymentMode, UserRole } from "@/types/domain";
 
 interface BuildingOption {
@@ -75,18 +81,28 @@ function generateIdempotencyKey(): string {
 export function CollectorClient({
   buildings,
   units,
+  initialPendingPayers,
   collectorName,
   userRole,
   initialBuildingId,
   initialUnitId,
+  initialTab = "pending",
 }: {
   buildings: BuildingOption[];
   units: UnitOption[];
+  initialPendingPayers: PendingPayerItem[];
   collectorName: string;
   userRole: UserRole;
   initialBuildingId?: string;
   initialUnitId?: string;
+  initialTab?: "pending" | "collect";
 }) {
+  const [activeTab, setActiveTab] = useState<"pending" | "collect">(initialTab);
+  const [pendingPayers, setPendingPayers] = useState<PendingPayerItem[]>(initialPendingPayers);
+  const [pendingBuildingFilter, setPendingBuildingFilter] = useState("all");
+  const [pendingRoleFilter, setPendingRoleFilter] = useState<"all" | "tenant" | "owner" | "overdue">("all");
+  const [pendingSearch, setPendingSearch] = useState("");
+
   const [buildingId, setBuildingId] = useState(
     initialBuildingId || buildings[0]?.id || ""
   );
@@ -309,6 +325,12 @@ export function CollectorClient({
       setNotes("");
       setIdempotencyKey("");
       await loadUnitCharges(activeUnitId);
+      fetch("/api/collections/pending")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.pendingPayers) setPendingPayers(d.pendingPayers);
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -331,6 +353,12 @@ export function CollectorClient({
     setReversingId(null);
     setReversalReason("");
     await loadUnitCharges(activeUnitId);
+    fetch("/api/collections/pending")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.pendingPayers) setPendingPayers(d.pendingPayers);
+      })
+      .catch(() => {});
   }
 
   async function shareReceiptPdf(collectionId: string, receiptNumber: string) {
@@ -352,9 +380,284 @@ export function CollectorClient({
     }
   }
 
+  const filteredPending = useMemo(() => {
+    const q = pendingSearch.trim().toLowerCase();
+    return pendingPayers.filter((p) => {
+      if (pendingBuildingFilter !== "all" && p.buildingId !== pendingBuildingFilter) return false;
+      if (pendingRoleFilter === "tenant" && !p.tenant) return false;
+      if (pendingRoleFilter === "owner" && !p.owner) return false;
+      if (pendingRoleFilter === "overdue" && !p.isOverdue) return false;
+      if (!q) return true;
+      return (
+        p.unitNumber.toLowerCase().includes(q) ||
+        p.buildingName.toLowerCase().includes(q) ||
+        (p.tenant?.name.toLowerCase().includes(q) ?? false) ||
+        (p.owner?.name.toLowerCase().includes(q) ?? false) ||
+        (p.tenant?.whatsapp?.includes(q) ?? false) ||
+        (p.owner?.whatsapp?.includes(q) ?? false)
+      );
+    });
+  }, [pendingPayers, pendingBuildingFilter, pendingRoleFilter, pendingSearch]);
+
+  const filteredPendingTotals = useMemo(() => {
+    return filteredPending.reduce(
+      (acc, p) => {
+        acc.maint += p.maintenanceDuePaise;
+        acc.elec += p.electricityDuePaise;
+        acc.prior += p.priorDuesPaise + p.adjustmentDuePaise;
+        acc.total += p.totalDuePaise;
+        return acc;
+      },
+      { maint: 0, elec: 0, prior: 0, total: 0 }
+    );
+  }, [filteredPending]);
+
   return (
-    <div className="space-y-5 max-w-3xl mx-auto">
-      {/* Receipt Success Banner */}
+    <div className="space-y-5 max-w-4xl mx-auto">
+      {/* Top Tabs: Need to Pay vs Collect Payment */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-2 flex gap-2 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab("pending")}
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+            activeTab === "pending"
+              ? "bg-slate-900 text-white"
+              : "text-slate-700 hover:bg-slate-100"
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Need to Pay ({pendingPayers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("collect")}
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+            activeTab === "collect"
+              ? "bg-emerald-600 text-white"
+              : "text-slate-700 hover:bg-slate-100"
+          }`}
+        >
+          <IndianRupee className="w-4 h-4" />
+          Collect Payment
+        </button>
+      </div>
+
+      {activeTab === "pending" && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="text-lg font-bold text-slate-900">
+                  Tenants & Owners Who Need to Pay
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {filteredPending.length} units owing {formatINR(filteredPendingTotals.total)} (Maint{" "}
+                  {formatINR(filteredPendingTotals.maint)} • Elec {formatINR(filteredPendingTotals.elec)}
+                  {filteredPendingTotals.prior > 0
+                    ? ` • Prior ${formatINR(filteredPendingTotals.prior)}`
+                    : ""}
+                  )
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <select
+                value={pendingBuildingFilter}
+                onChange={(e) => setPendingBuildingFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+              >
+                <option value="all">All Buildings</option>
+                {buildings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={pendingRoleFilter}
+                onChange={(e) =>
+                  setPendingRoleFilter(e.target.value as "all" | "tenant" | "owner" | "overdue")
+                }
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+              >
+                <option value="all">All Pending Units</option>
+                <option value="tenant">Has Tenant</option>
+                <option value="owner">Has Owner</option>
+                <option value="overdue">Overdue Only</option>
+              </select>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={pendingSearch}
+                  onChange={(e) => setPendingSearch(e.target.value)}
+                  placeholder="Search unit, tenant, owner, phone..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {filteredPending.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+              No pending dues match the current filter.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredPending.map((item) => {
+                const tenantWa = buildRegularWhatsAppChatUrl(item.tenant?.whatsapp);
+                const ownerWa = buildRegularWhatsAppChatUrl(item.owner?.whatsapp);
+                return (
+                  <div
+                    key={item.unitId}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/units/${item.unitId}`}
+                          className="text-base font-bold text-slate-900 hover:text-sky-700"
+                        >
+                          {item.buildingName} • {item.unitNumber}
+                        </Link>
+                        {item.isOverdue && (
+                          <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold uppercase">
+                            Overdue ({formatDateIST(item.earliestDueDate)})
+                          </span>
+                        )}
+                        {item.isVacant && (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
+                            Vacant
+                          </span>
+                        )}
+                        {item.hasUnverifiedImported && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold uppercase">
+                            Unverified Import
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
+                        <div>
+                          <span className="font-semibold text-slate-500">Tenant:</span>{" "}
+                          {item.tenant ? (
+                            <span className="font-semibold text-slate-900">
+                              {item.tenant.name}
+                              {item.recipientRole === "tenant" && (
+                                <span className="ml-1 text-[10px] text-emerald-700 font-bold">
+                                  (Recipient)
+                                </span>
+                              )}
+                              {item.tenant.whatsapp && (
+                                <span className="text-slate-500 font-normal">
+                                  {" "}
+                                  • {formatDisplayPhone(item.tenant.whatsapp)}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">None</span>
+                          )}
+                          {tenantWa && (
+                            <a
+                              href={tenantWa}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 ml-2 text-emerald-700 font-semibold hover:underline"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              Chat
+                            </a>
+                          )}
+                        </div>
+
+                        <div>
+                          <span className="font-semibold text-slate-500">Owner:</span>{" "}
+                          {item.owner ? (
+                            <span className="font-semibold text-slate-900">
+                              {item.owner.name}
+                              {item.recipientRole === "owner" && (
+                                <span className="ml-1 text-[10px] text-sky-700 font-bold">
+                                  (Recipient)
+                                </span>
+                              )}
+                              {item.owner.whatsapp && (
+                                <span className="text-slate-500 font-normal">
+                                  {" "}
+                                  • {formatDisplayPhone(item.owner.whatsapp)}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">None</span>
+                          )}
+                          {ownerWa && (
+                            <a
+                              href={ownerWa}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 ml-2 text-sky-700 font-semibold hover:underline"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              Chat
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-3 text-xs text-slate-600 pt-0.5">
+                        <span>
+                          Maint: <strong>{formatINR(item.maintenanceDuePaise)}</strong>
+                        </span>
+                        <span>
+                          Elec: <strong>{formatINR(item.electricityDuePaise)}</strong>
+                        </span>
+                        {item.priorDuesPaise + item.adjustmentDuePaise > 0 && (
+                          <span>
+                            Prior/Adj:{" "}
+                            <strong>
+                              {formatINR(item.priorDuesPaise + item.adjustmentDuePaise)}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                      <div className="text-left sm:text-right">
+                        <p className="text-[11px] uppercase text-slate-500 font-semibold">
+                          Total Due
+                        </p>
+                        <p className="text-xl font-extrabold text-slate-900">
+                          {formatINR(item.totalDuePaise)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBuildingId(item.buildingId);
+                          setUnitId(item.unitId);
+                          setActiveTab("collect");
+                        }}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                      >
+                        Collect Now
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "collect" && (
+        <>
+          {/* Receipt Success Banner */}
       {receiptResult && (
         <div className="bg-emerald-900 text-white rounded-2xl p-5 shadow-md space-y-3">
           <div className="flex items-center gap-2 text-emerald-300 text-sm font-semibold">
@@ -813,6 +1116,8 @@ export function CollectorClient({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

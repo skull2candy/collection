@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { todayIST } from "@/lib/dates";
 import type { ReportExportPayload } from "@/lib/excel/reportExporter";
 
 export type ReportType =
@@ -6,7 +7,8 @@ export type ReportType =
   | "flat_ledger"
   | "daily_collections"
   | "collector_summary"
-  | "outstanding_dues";
+  | "outstanding_dues"
+  | "bills_register";
 
 export interface ReportFilters {
   billPeriod?: string;
@@ -60,17 +62,45 @@ export async function fetchDashboardAndReports(
   if (filters.paymentMode) colQuery = colQuery.eq("payment_mode", filters.paymentMode);
   if (filters.collectorName) colQuery = colQuery.ilike("collected_by_name", `%${filters.collectorName}%`);
 
-  const [{ data: buildings }, { data: bills }, { data: openings }, { data: collections }] =
+  let unitsQuery = supabase
+    .from("units")
+    .select(
+      "id, building_id, unit_number, is_vacant, occupancies:unit_occupancies(role, is_current, contact:contacts(full_name, whatsapp_number))"
+    );
+  if (filters.buildingId) unitsQuery = unitsQuery.eq("building_id", filters.buildingId);
+  if (filters.unitId) unitsQuery = unitsQuery.eq("id", filters.unitId);
+
+  const [{ data: buildings }, { data: units }, { data: bills }, { data: openings }, { data: collections }] =
     await Promise.all([
       supabase.from("buildings").select("id, code, name").order("name"),
+      unitsQuery,
       billsQuery,
       openingsQuery,
       colQuery,
     ]);
 
+  const unitRows = units ?? [];
   const billRows = bills ?? [];
   const openingRows = openings ?? [];
   const colRows = collections ?? [];
+  const today = todayIST();
+
+  // Map unit occupancies for quick lookup
+  const unitContactMap = new Map<
+    string,
+    { ownerName: string | null; tenantName: string | null }
+  >();
+  for (const u of unitRows) {
+    const occs = (u.occupancies ?? []) as unknown as Array<{
+      role: string;
+      is_current: boolean;
+      contact: { full_name: string } | null;
+    }>;
+    unitContactMap.set(u.id, {
+      ownerName: occs.find((o) => o.is_current && o.role === "owner")?.contact?.full_name ?? null,
+      tenantName: occs.find((o) => o.is_current && o.role === "tenant")?.contact?.full_name ?? null,
+    });
+  }
 
   // Dashboard Summary Cards
   let billedMaintenancePaise = 0;
@@ -114,8 +144,20 @@ export async function fetchDashboardAndReports(
   let collectedMaintenancePaise = 0;
   let collectedElectricityPaise = 0;
   let collectedOtherPaise = 0;
+  const paymentModeBreakdown = {
+    cashPaise: 0,
+    upiPaise: 0,
+    bankTransferPaise: 0,
+    chequePaise: 0,
+  };
 
   for (const c of colRows) {
+    const cAmt = Number(c.amount_paise);
+    if (c.payment_mode === "cash") paymentModeBreakdown.cashPaise += cAmt;
+    else if (c.payment_mode === "upi") paymentModeBreakdown.upiPaise += cAmt;
+    else if (c.payment_mode === "bank_transfer") paymentModeBreakdown.bankTransferPaise += cAmt;
+    else if (c.payment_mode === "cheque") paymentModeBreakdown.chequePaise += cAmt;
+
     for (const a of (c.allocations ?? []) as Array<{ charge_head: string; amount_paise: number }>) {
       const amt = Number(a.amount_paise);
       if (a.charge_head === "maintenance") collectedMaintenancePaise += amt;
@@ -124,11 +166,32 @@ export async function fetchDashboardAndReports(
     }
   }
 
+  let overduePaise = 0;
+  let overdueBillsCount = 0;
+  let reviewBillsCount = 0;
+  for (const b of billRows) {
+    if (b.review_status === "needs_review") reviewBillsCount += 1;
+    const rem =
+      Math.max(0, Number(b.maintenance_amount_paise) - Number(b.maintenance_paid_paise)) +
+      Math.max(0, Number(b.electricity_amount_paise) - Number(b.electricity_paid_paise)) +
+      Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
+    if (rem > 0 && b.due_date && b.due_date < today) {
+      overduePaise += rem;
+      overdueBillsCount += 1;
+    }
+  }
+
   const totalBilledPaise = billedMaintenancePaise + billedElectricityPaise + billedAdjustmentPaise;
   const totalCollectedPaise =
     collectedMaintenancePaise + collectedElectricityPaise + collectedOtherPaise;
   const confirmedOutstandingPaise =
     confirmedMaintDuePaise + confirmedElecDuePaise + confirmedAdjDuePaise;
+  const collectionRatePct =
+    totalBilledPaise > 0
+      ? Math.round((totalCollectedPaise / totalBilledPaise) * 1000) / 10
+      : 0;
+  const unitsCount = unitRows.length;
+  const vacantUnitsCount = unitRows.filter((u) => u.is_vacant).length;
 
   // Monthly Billed vs Collected chart
   const monthMap = new Map<
@@ -223,7 +286,13 @@ export async function fetchDashboardAndReports(
     }
   }
 
-  const buildingSummary = Array.from(buildingSummaryMap.values());
+  const buildingSummary = Array.from(buildingSummaryMap.values()).map((b) => ({
+    ...b,
+    collectionRatePct:
+      b.totalBilledPaise > 0
+        ? Math.round((b.totalCollectedPaise / b.totalBilledPaise) * 1000) / 10
+        : 0,
+  }));
 
   // Daily Collections report rows
   const dailyCollections = colRows.map((c) => {
@@ -301,6 +370,7 @@ export async function fetchDashboardAndReports(
       const elecDue = Math.max(0, Number(b.electricity_amount_paise) - Number(b.electricity_paid_paise));
       const adjDue = Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
       const totalDue = maintDue + elecDue + adjDue;
+      const contacts = unitContactMap.get(b.unit_id);
       return {
         billId: b.id,
         billNumber: b.bill_number,
@@ -308,8 +378,11 @@ export async function fetchDashboardAndReports(
         buildingName: b.building?.name ?? "",
         unitId: b.unit_id,
         unitNumber: b.unit?.unit_number ?? "",
+        ownerName: contacts?.ownerName ?? "",
+        tenantName: contacts?.tenantName ?? "",
         billingPeriod: b.billing_period,
         dueDate: b.due_date,
+        isOverdue: Boolean(b.due_date && b.due_date < today && totalDue > 0),
         status: b.status,
         verificationStatus: b.receipt_verification_status,
         maintenanceDuePaise: maintDue,
@@ -319,6 +392,36 @@ export async function fetchDashboardAndReports(
       };
     })
     .filter((r) => r.totalDuePaise > 0);
+
+  const billsRegister = billRows.map((b) => {
+    const paidPaise =
+      Number(b.maintenance_paid_paise) +
+      Number(b.electricity_paid_paise) +
+      Number(b.adjustment_paid_paise);
+    const remainingPaise = Math.max(0, Number(b.total_current_paise) - paidPaise);
+    return {
+      billId: b.id,
+      billNumber: b.bill_number,
+      buildingId: b.building_id,
+      buildingName: b.building?.name ?? "",
+      unitId: b.unit_id,
+      unitNumber: b.unit?.unit_number ?? "",
+      billingPeriod: b.billing_period,
+      classification: b.classification,
+      dueDate: b.due_date,
+      status: b.status,
+      reviewStatus: b.review_status,
+      maintenanceAmountPaise: Number(b.maintenance_amount_paise),
+      electricityAmountPaise: Number(b.electricity_amount_paise),
+      totalCurrentPaise: Number(b.total_current_paise),
+      paidPaise,
+      remainingPaise,
+    };
+  });
+
+  const topOverdueUnits = [...outstandingDues]
+    .sort((a, b) => b.totalDuePaise - a.totalDuePaise)
+    .slice(0, 10);
 
   // Flat Ledger rows (combined bills + opening balances + collections chronological)
   const ledgerEvents: Array<{
@@ -401,22 +504,34 @@ export async function fetchDashboardAndReports(
       confirmedMaintDuePaise,
       confirmedElecDuePaise,
       unreconciledImportedPaise,
+      collectionRatePct,
+      overduePaise,
+      overdueBillsCount,
+      reviewBillsCount,
+      unitsCount,
+      vacantUnitsCount,
     },
     charts: {
       monthlyChart,
+      paymentModeBreakdown,
       buildingDuesChart: buildingSummary.map((b) => ({
         buildingId: b.buildingId,
         buildingName: b.buildingName,
+        totalBilledPaise: b.totalBilledPaise,
+        totalCollectedPaise: b.totalCollectedPaise,
+        collectionRatePct: b.collectionRatePct,
         confirmedOutstandingPaise: b.confirmedOutstandingPaise,
         unreconciledImportedPaise: b.unreconciledImportedPaise,
       })),
     },
+    topOverdueUnits,
     reports: {
       buildingSummary,
       flatLedger,
       dailyCollections,
       collectorSummary,
       outstandingDues,
+      billsRegister,
     },
   };
 }
@@ -499,6 +614,25 @@ export function buildReportExportPayload(
           { key: "totalDuePaise", header: "Total Due (₹)", type: "inr", width: 18, sumTotal: true },
         ],
         rows: data.reports.outstandingDues,
+      };
+    case "bills_register":
+      return {
+        sheetName: "Bills Register",
+        title: "Issued Bills Register",
+        columns: [
+          { key: "buildingName", header: "Building", type: "text", width: 22 },
+          { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+          { key: "billNumber", header: "Bill #", type: "text", width: 18 },
+          { key: "billingPeriod", header: "Period", type: "text", width: 12 },
+          { key: "dueDate", header: "Due Date", type: "date", width: 14 },
+          { key: "status", header: "Status", type: "text", width: 14 },
+          { key: "maintenanceAmountPaise", header: "Maint. (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "electricityAmountPaise", header: "Elec. (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "totalCurrentPaise", header: "Total Billed (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "paidPaise", header: "Paid (₹)", type: "inr", width: 16, sumTotal: true },
+          { key: "remainingPaise", header: "Remaining (₹)", type: "inr", width: 18, sumTotal: true },
+        ],
+        rows: data.reports.billsRegister,
       };
     case "flat_ledger":
     default:
