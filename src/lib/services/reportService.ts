@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { todayIST } from "@/lib/dates";
-import type { ReportExportPayload } from "@/lib/excel/reportExporter";
+import type {
+  InDepthWorkbookInput,
+  ReportExportPayload,
+} from "@/lib/excel/reportExporter";
+import type { PendingPayerItem } from "@/lib/services/collectionService";
 
 export type ReportType =
   | "building_summary"
@@ -411,6 +415,10 @@ export async function fetchDashboardAndReports(
       dueDate: b.due_date,
       status: b.status,
       reviewStatus: b.review_status,
+      pastReading: b.past_reading,
+      currentReading: b.current_reading,
+      unitsConsumed: b.units_consumed,
+      electricityRatePaise: Number(b.electricity_rate_paise),
       maintenanceAmountPaise: Number(b.maintenance_amount_paise),
       electricityAmountPaise: Number(b.electricity_amount_paise),
       totalCurrentPaise: Number(b.total_current_paise),
@@ -555,6 +563,7 @@ export function buildReportExportPayload(
           { key: "maintenanceCollectedPaise", header: "Maint. Collected (₹)", type: "inr", width: 20, sumTotal: true },
           { key: "electricityCollectedPaise", header: "Elec. Collected (₹)", type: "inr", width: 20, sumTotal: true },
           { key: "totalCollectedPaise", header: "Total Collected (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "collectionRatePct", header: "Collection %", type: "percent", width: 14 },
           { key: "confirmedOutstandingPaise", header: "Confirmed Due (₹)", type: "inr", width: 18, sumTotal: true },
           { key: "unreconciledImportedPaise", header: "Unreconciled Bal (₹)", type: "inr", width: 20, sumTotal: true },
         ],
@@ -604,9 +613,12 @@ export function buildReportExportPayload(
         columns: [
           { key: "buildingName", header: "Building", type: "text", width: 22 },
           { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+          { key: "tenantName", header: "Tenant", type: "text", width: 18 },
+          { key: "ownerName", header: "Owner", type: "text", width: 18 },
           { key: "billNumber", header: "Bill #", type: "text", width: 18 },
           { key: "billingPeriod", header: "Period", type: "text", width: 12 },
           { key: "dueDate", header: "Due Date", type: "date", width: 14 },
+          { key: "isOverdue", header: "Overdue?", type: "boolean", width: 10 },
           { key: "verificationStatus", header: "Verification", type: "text", width: 14 },
           { key: "maintenanceDuePaise", header: "Maint. Due (₹)", type: "inr", width: 16, sumTotal: true },
           { key: "electricityDuePaise", header: "Elec. Due (₹)", type: "inr", width: 16, sumTotal: true },
@@ -626,6 +638,11 @@ export function buildReportExportPayload(
           { key: "billingPeriod", header: "Period", type: "text", width: 12 },
           { key: "dueDate", header: "Due Date", type: "date", width: 14 },
           { key: "status", header: "Status", type: "text", width: 14 },
+          { key: "reviewStatus", header: "Review", type: "text", width: 14 },
+          { key: "pastReading", header: "Past Reading", type: "integer", width: 13 },
+          { key: "currentReading", header: "Curr Reading", type: "integer", width: 13 },
+          { key: "unitsConsumed", header: "Units", type: "integer", width: 10, sumTotal: true },
+          { key: "electricityRatePaise", header: "Rate (₹)", type: "inr", width: 12 },
           { key: "maintenanceAmountPaise", header: "Maint. (₹)", type: "inr", width: 16, sumTotal: true },
           { key: "electricityAmountPaise", header: "Elec. (₹)", type: "inr", width: 16, sumTotal: true },
           { key: "totalCurrentPaise", header: "Total Billed (₹)", type: "inr", width: 18, sumTotal: true },
@@ -655,4 +672,97 @@ export function buildReportExportPayload(
         rows: data.reports.flatLedger,
       };
   }
+}
+
+export function buildInDepthExportInput(
+  data: Awaited<ReturnType<typeof fetchDashboardAndReports>>,
+  pendingPayers: PendingPayerItem[],
+  filters: ReportFilters,
+  activeReportType: ReportType = "building_summary"
+): InDepthWorkbookInput {
+  const pendingSheet: ReportExportPayload = {
+    sheetName: "Need to Pay (Contacts)",
+    title: "Tenants & Owners Who Need to Pay",
+    subtitle: "Unit-wise unpaid balances with Tenant & Owner WhatsApp numbers",
+    columns: [
+      { key: "buildingName", header: "Building", type: "text", width: 22 },
+      { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+      { key: "unitType", header: "Type", type: "text", width: 10 },
+      { key: "isVacant", header: "Vacant?", type: "boolean", width: 10 },
+      { key: "tenantName", header: "Tenant Name", type: "text", width: 20 },
+      { key: "tenantWhatsapp", header: "Tenant WhatsApp", type: "text", width: 16 },
+      { key: "ownerName", header: "Owner Name", type: "text", width: 20 },
+      { key: "ownerWhatsapp", header: "Owner WhatsApp", type: "text", width: 16 },
+      { key: "recipientRole", header: "Bill Recipient", type: "text", width: 14 },
+      { key: "unpaidBillsCount", header: "Unpaid Bills", type: "integer", width: 12, sumTotal: true },
+      { key: "earliestDueDate", header: "Earliest Due", type: "date", width: 14 },
+      { key: "isOverdue", header: "Overdue?", type: "boolean", width: 10 },
+      { key: "maintenanceDuePaise", header: "Maint. Due (₹)", type: "inr", width: 16, sumTotal: true },
+      { key: "electricityDuePaise", header: "Elec. Due (₹)", type: "inr", width: 16, sumTotal: true },
+      { key: "priorAndAdjPaise", header: "Prior/Adj Due (₹)", type: "inr", width: 17, sumTotal: true },
+      { key: "totalDuePaise", header: "Total Due (₹)", type: "inr", width: 18, sumTotal: true },
+      { key: "hasUnverifiedImported", header: "Unverified Import?", type: "boolean", width: 16 },
+    ],
+    rows: pendingPayers.map((p) => ({
+      buildingName: p.buildingName,
+      unitNumber: p.unitNumber,
+      unitType: p.unitType,
+      isVacant: p.isVacant,
+      tenantName: p.tenant?.name ?? "",
+      tenantWhatsapp: p.tenant?.whatsapp ?? "",
+      ownerName: p.owner?.name ?? "",
+      ownerWhatsapp: p.owner?.whatsapp ?? "",
+      recipientRole: p.recipientRole ?? "",
+      unpaidBillsCount: p.unpaidBillsCount,
+      earliestDueDate: p.earliestDueDate,
+      isOverdue: p.isOverdue,
+      maintenanceDuePaise: p.maintenanceDuePaise,
+      electricityDuePaise: p.electricityDuePaise,
+      priorAndAdjPaise: p.priorDuesPaise + p.adjustmentDuePaise,
+      totalDuePaise: p.totalDuePaise,
+      hasUnverifiedImported: p.hasUnverifiedImported,
+    })),
+  };
+
+  const allReportTypes: ReportType[] = [
+    "building_summary",
+    "outstanding_dues",
+    "bills_register",
+    "daily_collections",
+    "collector_summary",
+    "flat_ledger",
+  ];
+  const orderedTypes = [
+    activeReportType,
+    ...allReportTypes.filter((t) => t !== activeReportType),
+  ];
+
+  const reportSheets = orderedTypes.map((t) => buildReportExportPayload(t, data));
+  const sheets: ReportExportPayload[] = [
+    reportSheets[0],
+    pendingSheet,
+    ...reportSheets.slice(1),
+  ];
+
+  const activeFilters: string[] = [];
+  if (filters.buildingId) {
+    const bName = data.buildings.find((b) => b.id === filters.buildingId)?.name;
+    activeFilters.push(`Building: ${bName ?? filters.buildingId}`);
+  } else {
+    activeFilters.push("Building: All");
+  }
+  if (filters.billPeriod) activeFilters.push(`Period: ${filters.billPeriod}`);
+  if (filters.fromDate || filters.toDate) {
+    activeFilters.push(`Pay Dates: ${filters.fromDate || "..."} to ${filters.toDate || "..."}`);
+  }
+  if (filters.paymentMode) activeFilters.push(`Mode: ${filters.paymentMode}`);
+  if (filters.collectorName) activeFilters.push(`Collector: ${filters.collectorName}`);
+
+  return {
+    filterSummary: activeFilters.join(" • "),
+    cards: data.cards,
+    paymentModeBreakdown: data.charts.paymentModeBreakdown,
+    monthlyChart: data.charts.monthlyChart,
+    sheets,
+  };
 }

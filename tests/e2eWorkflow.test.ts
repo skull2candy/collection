@@ -3,7 +3,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { generateReportXlsx } from "../src/lib/excel/reportExporter";
+import { generateInDepthWorkbookXlsx, generateReportXlsx } from "../src/lib/excel/reportExporter";
 import { generateBillPdf, generateReceiptPdf } from "../src/lib/pdf/generators";
 import { computeBillDraft } from "../src/lib/services/billingService";
 import { buildRegularWhatsAppChatUrl, normalizeWhatsAppNumber } from "../src/lib/whatsapp";
@@ -206,6 +206,54 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
     expect(ws.getCell(4, 4).value).toBe(1160);
     expect(ws.getCell(4, 2).value).toBeInstanceOf(Date);
     expect((ws.getCell(5, 4).value as { formula: string }).formula).toContain("SUM(");
+
+    // 9b. Verify in-depth multi-sheet executive .xlsx workbook
+    const multiXlsx = await generateInDepthWorkbookXlsx({
+      filterSummary: "Building: All",
+      cards: {
+        totalBilledPaise: 266000,
+        billedMaintenancePaise: 150000,
+        billedElectricityPaise: 116000,
+        totalCollectedPaise: 150000,
+        collectedMaintenancePaise: 150000,
+        collectedElectricityPaise: 0,
+        confirmedOutstandingPaise: 116000,
+        confirmedMaintDuePaise: 0,
+        confirmedElecDuePaise: 116000,
+        unreconciledImportedPaise: 0,
+        collectionRatePct: 56.4,
+        overduePaise: 116000,
+        overdueBillsCount: 1,
+        reviewBillsCount: 0,
+        unitsCount: 1,
+        vacantUnitsCount: 0,
+      },
+      paymentModeBreakdown: { cashPaise: 0, upiPaise: 150000, bankTransferPaise: 0, chequePaise: 0 },
+      monthlyChart: [{ month: "2026-12", billedPaise: 266000, collectedPaise: 150000 }],
+      sheets: [
+        {
+          sheetName: "Building Summary",
+          title: "Building Summary",
+          columns: [
+            { key: "name", header: "Building", type: "text" },
+            { key: "rate", header: "Rate %", type: "percent" },
+            { key: "due", header: "Due", type: "inr", sumTotal: true },
+          ],
+          rows: [{ name: "Square A", rate: 56.4, due: 116000 }],
+        },
+      ],
+    });
+    const wbMulti = new ExcelJS.Workbook();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await wbMulti.xlsx.load(multiXlsx as any);
+    expect(wbMulti.worksheets.map((w) => w.name)).toEqual([
+      "Executive Summary",
+      "Building Summary",
+    ]);
+    const execSheet = wbMulti.getWorksheet("Executive Summary")!;
+    expect(execSheet.getCell("B5").value).toBe(2660);
+    expect(execSheet.getCell("B6").value).toBe(1500);
+    expect((execSheet.getCell("B7").value as { formula: string }).formula).toBe("IFERROR(B6/B5,0)");
 
     // 10. Test regular WhatsApp chat links with updated phone numbers
     expect(normalizeWhatsAppNumber("9876543210")).toBe("919876543210");
