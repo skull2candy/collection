@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="55%" stop-color="#0F3A4A" />
+      <stop offset="100%" stop-color="#0F766E" />
+    </linearGradient>
+    <linearGradient id="coinGrad" x1="36" y1="36" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="towerGrad" x1="16" y1="12" x2="38" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E2E8F0" />
+    </linearGradient>
+  </defs>
+
+  <!-- App Icon Squircle -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bgGrad)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#5EEAD4" stroke-opacity="0.28" stroke-width="1.5" />
+
+  <!-- Architectural Secondary Wing -->
+  <path d="M36 23H45C46.6569 23 48 24.3431 48 26V50H36V23Z" fill="#99F6E4" fill-opacity="0.28" />
+
+  <!-- Main Building Tower -->
+  <path d="M15 16C15 13.7909 16.7909 12 19 12H35C37.2091 12 39 13.7909 39 16V50H15V16Z" fill="url(#towerGrad)" />
+
+  <!-- Illuminated Floor Windows -->
+  <rect x="19.5" y="17.5" width="5.5" height="4.5" rx="1" fill="#0F766E" />
+  <rect x="29" y="17.5" width="5.5" height="4.5" rx="1" fill="#0F766E" />
+
+  <rect x="19.5" y="25" width="5.5" height="4.5" rx="1" fill="#0F766E" />
+  <rect x="29" y="25" width="5.5" height="4.5" rx="1" fill="#14B8A6" />
+
+  <rect x="19.5" y="32.5" width="5.5" height="4.5" rx="1" fill="#14B8A6" />
+  <rect x="29" y="32.5" width="5.5" height="4.5" rx="1" fill="#0F766E" />
+
+  <!-- Ground Entrance -->
+  <path d="M23.5 42C23.5 40.6193 24.6193 39.5 26 39.5H28C29.3807 39.5 30.5 40.6193 30.5 42V50H23.5V42Z" fill="#0F172A" />
+
+  <!-- Ground Baseline -->
+  <rect x="11" y="49.5" width="42" height="2.5" rx="1.25" fill="#5EEAD4" fill-opacity="0.6" />
+
+  <!-- Emerald INR Badge -->
+  <circle cx="46" cy="46" r="12.5" fill="url(#coinGrad)" stroke="#0F172A" stroke-width="2.5" />
+  <path
+    d="M41.5 41.2H50.5M41.5 44.5H50.5M45 41.2C47.2 41.2 48.2 42.4 48.2 44.1C48.2 46 46.8 47.4 44.2 47.4H42.2L48.3 52.3"
+    stroke="#FFFFFF"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
