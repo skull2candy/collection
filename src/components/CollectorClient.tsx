@@ -635,21 +635,26 @@ export function CollectorClient({
 
   const filteredPending = useMemo(() => {
     const q = pendingSearch.trim().toLowerCase();
-    return pendingPayers.filter((p) => {
-      if (pendingBuildingFilter !== "all" && p.buildingId !== pendingBuildingFilter) return false;
-      if (pendingRoleFilter === "tenant" && !p.tenant) return false;
-      if (pendingRoleFilter === "owner" && !p.owner) return false;
-      if (pendingRoleFilter === "overdue" && !p.isOverdue) return false;
-      if (!q) return true;
-      return (
-        p.unitNumber.toLowerCase().includes(q) ||
-        p.buildingName.toLowerCase().includes(q) ||
-        (p.tenant?.name.toLowerCase().includes(q) ?? false) ||
-        (p.owner?.name.toLowerCase().includes(q) ?? false) ||
-        (p.tenant?.whatsapp?.includes(q) ?? false) ||
-        (p.owner?.whatsapp?.includes(q) ?? false)
-      );
-    });
+    return pendingPayers
+      .filter((p) => {
+        if (pendingBuildingFilter !== "all" && p.buildingId !== pendingBuildingFilter) return false;
+        if (pendingRoleFilter === "tenant" && !p.tenant) return false;
+        if (pendingRoleFilter === "owner" && !p.owner) return false;
+        if (pendingRoleFilter === "overdue" && !p.isOverdue) return false;
+        if (!q) return true;
+        return (
+          p.unitNumber.toLowerCase().includes(q) ||
+          p.buildingName.toLowerCase().includes(q) ||
+          (p.tenant?.name.toLowerCase().includes(q) ?? false) ||
+          (p.owner?.name.toLowerCase().includes(q) ?? false) ||
+          (p.tenant?.whatsapp?.includes(q) ?? false) ||
+          (p.owner?.whatsapp?.includes(q) ?? false)
+        );
+      })
+      .sort((a, b) => {
+        const bCmp = a.buildingName.localeCompare(b.buildingName);
+        return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber, a.buildingName);
+      });
   }, [pendingPayers, pendingBuildingFilter, pendingRoleFilter, pendingSearch]);
 
   const filteredPendingTotals = useMemo(() => {
@@ -667,19 +672,31 @@ export function CollectorClient({
 
   const filteredCollected = useMemo(() => {
     const q = collectedSearch.trim().toLowerCase();
-    return collectedPayments.filter((c) => {
-      if (collectedBuildingFilter !== "all" && c.building_id !== collectedBuildingFilter) return false;
-      if (collectedModeFilter !== "all" && c.payment_mode !== collectedModeFilter) return false;
-      if (collectedStatusFilter !== "all" && c.status !== collectedStatusFilter) return false;
-      if (!q) return true;
-      return (
-        c.receipt_number.toLowerCase().includes(q) ||
-        (c.unit?.unit_number.toLowerCase().includes(q) ?? false) ||
-        (c.building?.name.toLowerCase().includes(q) ?? false) ||
-        c.collected_by_name.toLowerCase().includes(q) ||
-        (c.reference_number?.toLowerCase().includes(q) ?? false)
-      );
-    });
+    return collectedPayments
+      .filter((c) => {
+        if (collectedBuildingFilter !== "all" && c.building_id !== collectedBuildingFilter) return false;
+        if (collectedModeFilter !== "all" && c.payment_mode !== collectedModeFilter) return false;
+        if (collectedStatusFilter !== "all" && c.status !== collectedStatusFilter) return false;
+        if (!q) return true;
+        return (
+          c.receipt_number.toLowerCase().includes(q) ||
+          (c.unit?.unit_number.toLowerCase().includes(q) ?? false) ||
+          (c.building?.name.toLowerCase().includes(q) ?? false) ||
+          c.collected_by_name.toLowerCase().includes(q) ||
+          (c.reference_number?.toLowerCase().includes(q) ?? false)
+        );
+      })
+      .sort((a, b) => {
+        const bCmp = (a.building?.name ?? "").localeCompare(b.building?.name ?? "");
+        if (bCmp !== 0) return bCmp;
+        const uCmp = compareUnitNumbers(
+          a.unit?.unit_number ?? "",
+          b.unit?.unit_number ?? "",
+          a.building?.name
+        );
+        if (uCmp !== 0) return uCmp;
+        return b.collection_date.localeCompare(a.collection_date);
+      });
   }, [
     collectedPayments,
     collectedBuildingFilter,
