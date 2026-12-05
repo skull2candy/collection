@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiAuth } from "@/lib/auth";
 import { todayIST } from "@/lib/dates";
+import {
+  isScreenshotDbConfigured,
+  listScreenshotMetadataByCollectionIds,
+} from "@/lib/db/screenshotDb";
 
 export async function GET(request: Request) {
   const auth = await requireApiAuth();
@@ -35,7 +39,28 @@ export async function GET(request: Request) {
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ collections: data ?? [] });
+  const collections = data ?? [];
+  let screenshotMap: Record<string, unknown> = {};
+  if (isScreenshotDbConfigured() && collections.length > 0) {
+    try {
+      screenshotMap = await listScreenshotMetadataByCollectionIds(
+        collections.map((c) => c.id)
+      );
+    } catch {
+      // Do not fail Supabase collection listing if screenshot DB is temporarily unreachable
+      screenshotMap = {};
+    }
+  }
+
+  const enriched = collections.map((c) => ({
+    ...c,
+    screenshot: screenshotMap[c.id] ?? null,
+  }));
+
+  return NextResponse.json({
+    collections: enriched,
+    screenshotDbConfigured: isScreenshotDbConfigured(),
+  });
 }
 
 const allocationSchema = z.object({

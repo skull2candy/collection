@@ -1,6 +1,10 @@
 import { AppShell } from "@/components/AppShell";
 import { CollectorClient } from "@/components/CollectorClient";
 import { requirePageAuth } from "@/lib/auth";
+import {
+  isScreenshotDbConfigured,
+  listScreenshotMetadataByCollectionIds,
+} from "@/lib/db/screenshotDb";
 import { fetchPendingPayers } from "@/lib/services/collectionService";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -39,6 +43,23 @@ export default async function CollectPage({
         .limit(200),
     ]);
 
+  const screenshotDbConfigured = isScreenshotDbConfigured();
+  let screenshotMap: Record<string, unknown> = {};
+  if (screenshotDbConfigured && (collectedPayments?.length ?? 0) > 0) {
+    try {
+      screenshotMap = await listScreenshotMetadataByCollectionIds(
+        (collectedPayments ?? []).map((c) => c.id)
+      );
+    } catch {
+      screenshotMap = {};
+    }
+  }
+
+  const enrichedCollectedPayments = (collectedPayments ?? []).map((c) => ({
+    ...c,
+    screenshot: screenshotMap[c.id] ?? null,
+  }));
+
   const initialTab =
     tab === "collected"
       ? "collected"
@@ -55,7 +76,8 @@ export default async function CollectPage({
         units={units ?? []}
         initialPendingPayers={pendingPayers}
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        initialCollectedPayments={(collectedPayments ?? []) as any}
+        initialCollectedPayments={enrichedCollectedPayments as any}
+        screenshotDbConfigured={screenshotDbConfigured}
         collectorName={profile.full_name}
         userRole={profile.role}
         initialBuildingId={buildingId}

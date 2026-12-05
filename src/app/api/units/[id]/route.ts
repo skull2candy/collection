@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiAuth } from "@/lib/auth";
+import {
+  isScreenshotDbConfigured,
+  listScreenshotMetadataByCollectionIds,
+} from "@/lib/db/screenshotDb";
 import { normalizeWhatsAppNumber } from "@/lib/whatsapp";
 
 export async function GET(
@@ -53,11 +57,26 @@ export async function GET(
     return NextResponse.json({ error: "Unit not found" }, { status: 404 });
   }
 
+  const cols = collections ?? [];
+  let screenshotMap: Record<string, unknown> = {};
+  if (isScreenshotDbConfigured() && cols.length > 0) {
+    try {
+      screenshotMap = await listScreenshotMetadataByCollectionIds(
+        cols.map((c) => c.id)
+      );
+    } catch {
+      screenshotMap = {};
+    }
+  }
+
   return NextResponse.json({
     unit,
     bills: bills ?? [],
     openingBalances: openingBalances ?? [],
-    collections: collections ?? [],
+    collections: cols.map((c) => ({
+      ...c,
+      screenshot: screenshotMap[c.id] ?? null,
+    })),
   });
 }
 
