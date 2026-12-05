@@ -104,7 +104,9 @@ export function BillGeneratorClient({
     () =>
       units
         .filter((u) => u.building_id === activeBuildingId)
-        .sort((a, b) => compareUnitNumbers(a.unit_number, b.unit_number)),
+        .sort((a, b) =>
+          compareUnitNumbers(a.unit_number, b.unit_number, a.building?.name ?? a.building?.code)
+        ),
     [units, activeBuildingId]
   );
 

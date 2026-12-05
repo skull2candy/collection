@@ -557,7 +557,7 @@ function groupByBuilding<T extends { buildingId: string; buildingName: string; u
     a.buildingName.localeCompare(b.buildingName)
   );
   for (const g of groups) {
-    g.items.sort((a, b) => compareUnitNumbers(a.unitNumber, b.unitNumber));
+    g.items.sort((a, b) => compareUnitNumbers(a.unitNumber, b.unitNumber, g.buildingName));
   }
   return groups;
 }

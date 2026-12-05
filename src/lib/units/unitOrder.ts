@@ -4,9 +4,21 @@ interface UnitSortKey {
   raw: string;
 }
 
+function isAscendingNaturalBuilding(buildingHint?: string | null): boolean {
+  if (!buildingHint) return false;
+  const b = buildingHint.toLowerCase();
+  return (
+    b.includes("kailasha") ||
+    b.includes("54") ||
+    b.includes("ryhan") ||
+    b.includes("c block") ||
+    b === "ryhan_c"
+  );
+}
+
 /**
  * Parses a unit number into a canonical floor rank so buildings like
- * B Square and Square A sort in architectural floor order:
+ * B Square, Square A, and London 3 sort in architectural floor order:
  * GF -> UG -> FF -> SF -> TF -> 4th -> 5th -> ... -> Shop
  */
 export function getUnitSortKey(unitNumber: string): UnitSortKey {
@@ -71,7 +83,14 @@ export function getUnitSortKey(unitNumber: string): UnitSortKey {
   };
 }
 
-export function compareUnitNumbers(a: string, b: string): number {
+export function compareUnitNumbers(
+  a: string,
+  b: string,
+  buildingHint?: string | null
+): number {
+  if (isAscendingNaturalBuilding(buildingHint)) {
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  }
   const ka = getUnitSortKey(a);
   const kb = getUnitSortKey(b);
   if (ka.floorRank !== kb.floorRank) return ka.floorRank - kb.floorRank;

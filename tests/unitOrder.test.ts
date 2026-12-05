@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { compareUnitNumbers } from "../src/lib/units/unitOrder";
 
-describe("Canonical Floor-Order Unit Sorting (B Square & Square A)", () => {
-  it("sorts units as GF -> UG -> FF -> SF -> TF -> 4th -> 5th -> Shop", () => {
+describe("Building-Aware Unit Sorting", () => {
+  it("sorts B Square, Square A, and London 3 as GF -> UG -> FF -> SF -> TF -> 4th -> 5th -> Shop", () => {
     const shuffled = [
       "5th3",
       "Shop 2",
@@ -28,9 +28,7 @@ describe("Canonical Floor-Order Unit Sorting (B Square & Square A)", () => {
       "SF-3",
     ];
 
-    const sorted = [...shuffled].sort(compareUnitNumbers);
-
-    expect(sorted).toEqual([
+    const expected = [
       "GF-1",
       "UG-1",
       "UG-2",
@@ -53,6 +51,32 @@ describe("Canonical Floor-Order Unit Sorting (B Square & Square A)", () => {
       "5th3",
       "Shop 1",
       "Shop 2",
+    ];
+
+    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "B Square"))).toEqual(expected);
+    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "Square A"))).toEqual(expected);
+    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "London 3"))).toEqual(expected);
+  });
+
+  it("sorts 54 A Kailasha and Ryhan Square C Block in natural ascending order", () => {
+    const kailasha = ["F1", "A10", "A2", "B1", "A1", "G1"];
+    expect([...kailasha].sort((a, b) => compareUnitNumbers(a, b, "54 A Kailasha"))).toEqual([
+      "A1",
+      "A2",
+      "A10",
+      "B1",
+      "F1",
+      "G1",
+    ]);
+
+    const ryhanC = ["403", "102", "304", "101", "205", "506"];
+    expect([...ryhanC].sort((a, b) => compareUnitNumbers(a, b, "Ryhan Square C Block"))).toEqual([
+      "101",
+      "102",
+      "205",
+      "304",
+      "403",
+      "506",
     ]);
   });
 });

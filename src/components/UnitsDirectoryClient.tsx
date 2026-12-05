@@ -86,7 +86,7 @@ export function UnitsDirectoryClient({
       })
       .sort((a, b) => {
         const bCmp = a.building.name.localeCompare(b.building.name);
-        return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unit_number, b.unit_number);
+        return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unit_number, b.unit_number, a.building.name);
       });
   }, [units, buildingFilter, search]);
 

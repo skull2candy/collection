@@ -427,7 +427,7 @@ export async function fetchDashboardAndReports(
     .filter((r) => r.totalDuePaise > 0)
     .sort((a, b) => {
       const bCmp = a.buildingName.localeCompare(b.buildingName);
-      return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber);
+      return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber, a.buildingName);
     });
 
   const billsRegister = billRows.map((b) => {
@@ -462,7 +462,7 @@ export async function fetchDashboardAndReports(
     const pCmp = b.billingPeriod.localeCompare(a.billingPeriod);
     if (pCmp !== 0) return pCmp;
     const bCmp = a.buildingName.localeCompare(b.buildingName);
-    return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber);
+    return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber, a.buildingName);
   });
 
   const topOverdueUnits = [...outstandingDues]

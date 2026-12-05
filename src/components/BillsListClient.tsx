@@ -107,7 +107,11 @@ export function BillsListClient({
         if (pCmp !== 0) return pCmp;
         const bCmp = (a.building?.name ?? "").localeCompare(b.building?.name ?? "");
         if (bCmp !== 0) return bCmp;
-        return compareUnitNumbers(a.unit?.unit_number ?? "", b.unit?.unit_number ?? "");
+        return compareUnitNumbers(
+          a.unit?.unit_number ?? "",
+          b.unit?.unit_number ?? "",
+          a.building?.name
+        );
       });
   }, [bills, buildingFilter, periodFilter, statusFilter, search]);
 

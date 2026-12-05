@@ -190,12 +190,13 @@ export function CollectorClient({
   const activeBuildingId = buildings.some((b) => b.id === buildingId)
     ? buildingId
     : (buildings[0]?.id ?? "");
+  const activeBuildingName = buildings.find((b) => b.id === activeBuildingId)?.name;
   const buildingUnits = useMemo(
     () =>
       units
         .filter((u) => u.building_id === activeBuildingId)
-        .sort((a, b) => compareUnitNumbers(a.unit_number, b.unit_number)),
-    [units, activeBuildingId]
+        .sort((a, b) => compareUnitNumbers(a.unit_number, b.unit_number, activeBuildingName)),
+    [units, activeBuildingId, activeBuildingName]
   );
   const [unitId, setUnitId] = usePersistedState(
     "collect_form_unit",
