@@ -196,33 +196,43 @@ export function BillsListClient({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <FileText className="w-5 h-5 text-sky-600" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+              Billing Register
+            </p>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2 mt-0.5">
+              <FileText className="w-5 h-5 text-teal-700" />
               All Generated Bills ({filtered.length})
             </h1>
-            <p className="text-xs text-slate-500">
-              Billed: <strong>{formatINR(totals.billed)}</strong> • Paid:{" "}
-              <strong className="text-emerald-700">{formatINR(totals.paid)}</strong> • Remaining:{" "}
-              <strong className="text-slate-900">{formatINR(totals.remaining)}</strong>
-            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-600 tabular-nums">
+              Billed: <strong className="text-slate-900">{formatINR(totals.billed)}</strong>
+            </span>
+            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800 tabular-nums">
+              Paid: <strong>{formatINR(totals.paid)}</strong>
+            </span>
+            <span className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-rose-800 tabular-nums">
+              Due: <strong>{formatINR(totals.remaining)}</strong>
+            </span>
           </div>
         </div>
 
         {notice && (
-          <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+          <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
             {notice}
           </p>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <select
             value={buildingFilter}
             onChange={(e) => setBuildingFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
           >
             <option value="all">All Buildings</option>
             {buildings.map((b) => (
@@ -236,13 +246,13 @@ export function BillsListClient({
             type="month"
             value={periodFilter}
             onChange={(e) => setPeriodFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
           >
             <option value="active">All Active (excl. Void)</option>
             <option value="issued">Issued (Unpaid)</option>
@@ -254,20 +264,20 @@ export function BillsListClient({
           </select>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Bill #, unit, owner, tenant..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           No generated bills match your filters.
         </div>
       ) : (
@@ -286,40 +296,40 @@ export function BillsListClient({
             return (
               <div
                 key={b.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs hover:border-slate-300 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
-                <div className="space-y-1">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/bills/${b.id}`}
-                      className="text-sm font-bold font-mono text-sky-700 hover:underline"
+                      className="text-sm font-bold font-mono text-teal-700 hover:underline"
                     >
                       {b.bill_number}
                     </Link>
-                    <span className="text-xs font-semibold text-slate-800">
+                    <span className="text-xs font-bold text-slate-900">
                       {b.building?.name} • {b.unit?.unit_number}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
                       {formatPeriodLabel(b.billing_period)}
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                         b.status === "paid"
-                          ? "bg-emerald-100 text-emerald-800"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                           : b.status === "void"
-                            ? "bg-rose-100 text-rose-800"
+                            ? "bg-rose-50 text-rose-700 border border-rose-200"
                             : b.status === "needs_review"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-sky-100 text-sky-800"
+                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                              : "bg-teal-50 text-teal-800 border border-teal-200"
                       }`}
                     >
                       {b.status.replace(/_/g, " ")}
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-600">
-                    Maint: <strong>{formatINR(b.maintenance_amount_paise)}</strong> • Elec:{" "}
-                    <strong>{formatINR(b.electricity_amount_paise)}</strong>
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    Maint: <strong className="text-slate-800">{formatINR(b.maintenance_amount_paise)}</strong> • Elec:{" "}
+                    <strong className="text-slate-800">{formatINR(b.electricity_amount_paise)}</strong>
                     {b.units_consumed !== null ? ` (${b.units_consumed} units)` : ""} • Issued{" "}
                     {formatDateIST(b.issued_at)}
                     {b.due_date ? ` • Due ${formatDateIST(b.due_date)}` : ""}
@@ -327,52 +337,58 @@ export function BillsListClient({
 
                   {recipient?.contact && (
                     <p className="text-xs text-slate-500">
-                      Recipient: <strong>{recipient.contact.full_name}</strong> ({recipient.role})
+                      Recipient: <strong className="text-slate-700">{recipient.contact.full_name}</strong>{" "}
+                      <span className="capitalize">({recipient.role})</span>
                     </p>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <div className="text-left sm:text-right mr-2">
-                    <p className="text-base font-extrabold text-slate-900">
+                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-slate-100">
+                  <div className="text-left lg:text-right mr-1">
+                    <p className="text-base font-bold text-slate-900 tabular-nums">
                       {formatINR(b.total_current_paise)}
                     </p>
-                    <p className="text-[11px] text-slate-500">
-                      Due: <strong className="text-slate-800">{formatINR(rem)}</strong>
+                    <p className="text-[11px] text-slate-500 tabular-nums">
+                      Remaining:{" "}
+                      <strong className={rem > 0 ? "text-rose-700" : "text-emerald-700"}>
+                        {formatINR(rem)}
+                      </strong>
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleShareOrDownloadPng(b, "share")}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    Share PNG
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleShareOrDownloadPng(b, "download")}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 flex items-center gap-1"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    PNG
-                  </button>
-                  <Link
-                    href={`/bills/${b.id}`}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
-                  >
-                    Open / Edit
-                  </Link>
-                  {rem > 0 && b.status !== "void" && (
-                    <Link
-                      href={`/collect?buildingId=${b.building_id}&unitId=${b.unit_id}`}
-                      className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 flex items-center gap-1"
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleShareOrDownloadPng(b, "share")}
+                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
                     >
-                      <IndianRupee className="w-3.5 h-3.5" />
-                      Collect
+                      <Share2 className="w-3.5 h-3.5" />
+                      Share PNG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShareOrDownloadPng(b, "download")}
+                      className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      PNG
+                    </button>
+                    <Link
+                      href={`/bills/${b.id}`}
+                      className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Open / Edit
                     </Link>
-                  )}
+                    {rem > 0 && b.status !== "void" && (
+                      <Link
+                        href={`/collect?buildingId=${b.building_id}&unitId=${b.unit_id}`}
+                        className="px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1"
+                      >
+                        <IndianRupee className="w-3.5 h-3.5" />
+                        Collect
+                      </Link>
+                    )}
+                  </div>
                 </div>
               </div>
             );

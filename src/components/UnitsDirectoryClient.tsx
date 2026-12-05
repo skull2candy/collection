@@ -118,23 +118,26 @@ export function UnitsDirectoryClient({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-sky-600" />
-              Buildings & Units ({filtered.length})
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+              Property Portfolio
+            </p>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2 mt-0.5">
+              <Building2 className="w-5 h-5 text-teal-700" />
+              Buildings &amp; Units ({filtered.length})
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
-              Manage flat/shop profiles, vacancy vs maintenance eligibility, and owner/tenant WhatsApp contacts.
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Manage flat/shop profiles, electricity slabs, vacancy status, and owner/tenant WhatsApp contacts.
             </p>
           </div>
           {canEdit && (
             <button
               type="button"
               onClick={() => setShowAddUnit(true)}
-              className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
             >
               <Plus className="w-4 h-4" />
               Add Unit
@@ -146,7 +149,7 @@ export function UnitsDirectoryClient({
           <select
             value={buildingFilter}
             onChange={(e) => setBuildingFilter(e.target.value)}
-            className="px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium"
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
           >
             <option value="all">All Buildings ({buildings.length})</option>
             {buildings.map((b) => (
@@ -157,19 +160,19 @@ export function UnitsDirectoryClient({
           </select>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search unit #, building, or contact name..."
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((u) => {
           const setup = Array.isArray(u.billing_setup) ? u.billing_setup[0] : u.billing_setup;
           const recipient =
@@ -179,36 +182,36 @@ export function UnitsDirectoryClient({
           return (
             <div
               key={u.id}
-              className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3"
+              className="rounded-2xl border border-slate-200/90 bg-white p-4.5 shadow-xs hover:border-slate-300 hover:shadow-sm transition-all flex flex-col justify-between gap-3.5"
             >
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
                       {u.building.name}
                     </p>
                     <Link
                       href={`/units/${u.id}`}
-                      className="text-lg font-bold text-slate-900 hover:text-sky-700"
+                      className="text-lg font-bold text-slate-900 hover:text-teal-700"
                     >
                       {u.unit_number}
                     </Link>
                   </div>
                   <div className="flex flex-wrap gap-1 justify-end">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold uppercase">
+                    <span className="px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-700 text-[10px] font-semibold uppercase">
                       {u.unit_type}
                     </span>
                     {u.is_vacant && (
-                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold uppercase">
+                      <span className="px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 text-[10px] font-semibold uppercase">
                         Vacant
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="text-xs text-slate-600 space-y-1">
+                <div className="rounded-xl bg-slate-50/80 border border-slate-100 p-3 text-xs text-slate-600 space-y-1 tabular-nums">
                   <p>
-                    Setup:{" "}
+                    Mode:{" "}
                     <strong className="uppercase text-slate-800">
                       {(setup?.billing_mode ?? "combined").replace(/_/g, " ")}
                     </strong>
@@ -221,35 +224,35 @@ export function UnitsDirectoryClient({
                   </p>
                   <p>
                     Last Meter Reading:{" "}
-                    <strong>{u.last_approved_reading ?? "—"}</strong>
+                    <strong className="text-slate-900">{u.last_approved_reading ?? "—"}</strong>
                   </p>
-                  <p>
+                  <p className="truncate">
                     Recipient:{" "}
-                    <strong>
+                    <strong className="text-slate-900">
                       {recipient?.contact?.full_name ?? "Not assigned"}
                     </strong>
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap gap-2 pt-1">
                 <Link
                   href={`/units/${u.id}`}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Profile & Ledger
+                  Profile &amp; Ledger
                 </Link>
                 {canEdit && (
                   <Link
                     href={`/bill?unitId=${u.id}`}
-                    className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700"
+                    className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
                   >
                     Bill
                   </Link>
                 )}
                 <Link
                   href={`/collect?buildingId=${u.building_id}&unitId=${u.id}`}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
                 >
                   Collect
                 </Link>

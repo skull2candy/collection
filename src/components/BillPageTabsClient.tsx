@@ -23,15 +23,15 @@ export function BillPageTabsClient({
   const activeCount = bills.filter((b) => b.status !== "void").length;
 
   return (
-    <div className="space-y-5">
-      <div className="max-w-3xl mx-auto bg-white rounded-2xl border border-slate-200 p-2 grid grid-cols-2 gap-2 shadow-sm">
+    <div className="space-y-6">
+      <div className="max-w-xl mx-auto rounded-2xl border border-slate-200 bg-white p-1.5 grid grid-cols-2 gap-1.5 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveTab("generate")}
-          className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
             activeTab === "generate"
-              ? "bg-sky-600 text-white"
-              : "text-slate-700 hover:bg-slate-100"
+              ? "bg-teal-700 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <PlusCircle className="w-4 h-4" />
@@ -40,14 +40,23 @@ export function BillPageTabsClient({
         <button
           type="button"
           onClick={() => setActiveTab("all")}
-          className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
             activeTab === "all"
-              ? "bg-slate-900 text-white"
-              : "text-slate-700 hover:bg-slate-100"
+              ? "bg-slate-900 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <FileText className="w-4 h-4" />
-          All Generated Bills ({activeCount})
+          All Generated Bills
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+              activeTab === "all"
+                ? "bg-slate-700 text-slate-100"
+                : "bg-slate-100 text-slate-700"
+            }`}
+          >
+            {activeCount}
+          </span>
         </button>
       </div>
 

@@ -592,7 +592,7 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
                   href={ownerWaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 py-2.5 px-3 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 font-semibold text-sm flex items-center justify-center gap-2 transition"
+                  className="flex-1 py-2.5 px-3 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
                   Open Owner Chat
@@ -634,24 +634,24 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
         </div>
 
         {shareNote && (
-          <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+          <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
             {shareNote}
           </p>
         )}
 
-        <div className="flex flex-wrap gap-3 pt-2 border-t border-slate-100">
+        <div className="flex flex-wrap gap-2.5 pt-3 border-t border-slate-100">
           <a
             href={pdfUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
           >
             <Printer className="w-3.5 h-3.5" />
             Open Printable A4 PDF
           </a>
           <a
             href={pdfDownloadUrl}
-            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
             Download A4 PDF
@@ -659,7 +659,7 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
           {totalRem > 0 && bill.status !== "void" && (
             <Link
               href={`/collect?buildingId=${bill.building_id}&unitId=${bill.unit_id}`}
-              className="px-3.5 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 flex items-center gap-1.5 transition-colors"
             >
               <IndianRupee className="w-3.5 h-3.5" />
               Collect Payment

@@ -198,13 +198,16 @@ export function ImportClient() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              November 2026 Excel Import & Review Queue
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+              Workbook Ingestion
+            </p>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
+              November 2026 Excel Import &amp; Review Queue
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Supports single-row register (Kailasha Nov26) and multi-row invoice blocks (Ryhan, Square A, London 3).
             </p>
           </div>
@@ -212,20 +215,20 @@ export function ImportClient() {
             type="button"
             onClick={() => handlePreviewUpload(true)}
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-2 transition"
+            className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2 transition-colors shadow-xs"
           >
             <FileSpreadsheet className="w-4 h-4" />
             {loading ? "Parsing..." : "Load & Preview Attached Nov 2026 Workbooks"}
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70">
           <input
             type="file"
             multiple
             accept=".xlsx"
             onChange={(e) => setFiles(e.target.files)}
-            className="text-xs sm:text-sm text-slate-700 flex-1"
+            className="text-xs sm:text-sm text-slate-700 flex-1 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-800 hover:file:bg-slate-300"
           />
           <button
             type="button"
@@ -239,7 +242,7 @@ export function ImportClient() {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
             {error}
           </div>
         )}
@@ -255,13 +258,13 @@ export function ImportClient() {
       {/* Preview Results */}
       {preview && (
         <div className="space-y-5">
-          <div className="bg-slate-900 text-white rounded-2xl p-5 space-y-4">
+          <div className="bg-slate-950 text-white rounded-2xl border border-slate-800 p-5 sm:p-6 space-y-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs uppercase tracking-wider text-sky-300 font-semibold">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-teal-300 font-semibold">
                   Import Preview Reconciliation ({preview.billingPeriod})
                 </p>
-                <h2 className="text-2xl font-extrabold mt-0.5">
+                <h2 className="text-2xl font-bold tracking-tight mt-0.5 tabular-nums">
                   {preview.reconciliation.totalEntries} Source Entries Parsed
                 </h2>
               </div>
@@ -269,38 +272,38 @@ export function ImportClient() {
                 type="button"
                 onClick={handleConfirmImport}
                 disabled={confirming}
-                className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition"
+                className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-colors shadow-xs"
               >
                 {confirming ? "Importing..." : "Confirm & Import Idempotently"}
               </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
-              <div className="bg-slate-800 rounded-xl p-3">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
                 <p className="text-slate-400">Combined</p>
-                <p className="text-lg font-bold">{preview.reconciliation.combined}</p>
+                <p className="text-lg font-bold tabular-nums">{preview.reconciliation.combined}</p>
               </div>
-              <div className="bg-slate-800 rounded-xl p-3">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
                 <p className="text-slate-400">Maint. Only</p>
-                <p className="text-lg font-bold">{preview.reconciliation.maintenance_only}</p>
+                <p className="text-lg font-bold tabular-nums">{preview.reconciliation.maintenance_only}</p>
               </div>
-              <div className="bg-slate-800 rounded-xl p-3">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
                 <p className="text-slate-400">Elec. Only</p>
-                <p className="text-lg font-bold">{preview.reconciliation.electricity_only}</p>
+                <p className="text-lg font-bold tabular-nums">{preview.reconciliation.electricity_only}</p>
               </div>
-              <div className="bg-slate-800 rounded-xl p-3">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
                 <p className="text-slate-400">Waived</p>
-                <p className="text-lg font-bold">{preview.reconciliation.waived}</p>
+                <p className="text-lg font-bold tabular-nums">{preview.reconciliation.waived}</p>
               </div>
-              <div className="bg-amber-500/20 border border-amber-400/30 rounded-xl p-3">
+              <div className="bg-amber-500/15 border border-amber-400/30 rounded-xl p-3">
                 <p className="text-amber-200">Needs Review</p>
-                <p className="text-lg font-bold text-amber-300">
+                <p className="text-lg font-bold text-amber-300 tabular-nums">
                   {preview.reconciliation.needsReview}
                 </p>
               </div>
-              <div className="bg-slate-800 rounded-xl p-3">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
                 <p className="text-slate-400">Printed Total</p>
-                <p className="text-base font-bold">
+                <p className="text-base font-bold tabular-nums">
                   {formatINR(preview.reconciliation.totalPrintedPaise)}
                 </p>
               </div>
@@ -310,9 +313,9 @@ export function ImportClient() {
           {preview.buildings.map((bld) => (
             <div
               key={bld.buildingCode}
-              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm"
+              className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs"
             >
-              <div className="p-4 sm:p-5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="p-4 sm:p-5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     {bld.buildingName}{" "}
@@ -320,19 +323,19 @@ export function ImportClient() {
                       ({bld.sourceFileName} → {bld.sheetName} • {bld.layoutType})
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
                     {bld.counts.total} entries • {bld.counts.combined} combined •{" "}
                     {bld.counts.maintenance_only} maint-only • {bld.counts.electricity_only}{" "}
                     elec-only • {bld.counts.waived} waived
                   </p>
                 </div>
-                <div className="text-right text-xs">
+                <div className="text-right text-xs tabular-nums">
                   <p className="font-bold text-slate-900">
                     Elec: {formatINR(bld.totals.electricityPaise)} | Maint:{" "}
                     {formatINR(bld.totals.maintenancePaise)}
                   </p>
                   {bld.totals.priorDuesPaise > 0 && (
-                    <p className="text-amber-700">
+                    <p className="text-amber-700 font-medium">
                       Separate Prior Dues: {formatINR(bld.totals.priorDuesPaise)}
                     </p>
                   )}
@@ -340,25 +343,25 @@ export function ImportClient() {
               </div>
 
               {bld.missingUnitsNotice.length > 0 && (
-                <div className="px-4 py-2.5 bg-sky-50 border-b border-sky-200 text-xs text-sky-900 flex items-center gap-2">
-                  <Info className="w-4 h-4 text-sky-700 shrink-0" />
+                <div className="px-4 py-2.5 bg-teal-50 border-b border-teal-200 text-xs text-teal-900 flex items-center gap-2">
+                  <Info className="w-4 h-4 text-teal-700 shrink-0" />
                   <span>{bld.missingUnitsNotice.join(" ")}</span>
                 </div>
               )}
 
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-100 text-slate-600 uppercase">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-3 py-2">Unit</th>
-                      <th className="px-3 py-2">Class.</th>
-                      <th className="px-3 py-2">Reading</th>
-                      <th className="px-3 py-2 text-right">Elec (₹)</th>
-                      <th className="px-3 py-2 text-right">Maint (₹)</th>
-                      <th className="px-3 py-2 text-right">Prior (₹)</th>
-                      <th className="px-3 py-2 text-right">Total (₹)</th>
-                      <th className="px-3 py-2">Cell Ref</th>
-                      <th className="px-3 py-2">Validation</th>
+                      <th className="px-4 py-2.5">Unit</th>
+                      <th className="px-4 py-2.5">Class.</th>
+                      <th className="px-4 py-2.5">Reading</th>
+                      <th className="px-4 py-2.5 text-right">Elec (₹)</th>
+                      <th className="px-4 py-2.5 text-right">Maint (₹)</th>
+                      <th className="px-4 py-2.5 text-right">Prior (₹)</th>
+                      <th className="px-4 py-2.5 text-right">Total (₹)</th>
+                      <th className="px-4 py-2.5">Cell Ref</th>
+                      <th className="px-4 py-2.5">Validation</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -368,15 +371,15 @@ export function ImportClient() {
                         className={
                           entry.resolutionStatus === "needs_review"
                             ? "bg-amber-50/70"
-                            : "hover:bg-slate-50"
+                            : "hover:bg-slate-50/80"
                         }
                       >
-                        <td className="px-3 py-2 font-bold text-slate-900">
+                        <td className="px-4 py-2.5 font-semibold text-slate-900">
                           {entry.normalizedUnitNumber ?? (
                             <span className="text-rose-700 italic">Unnumbered</span>
                           )}
                           {entry.isVacantHint && (
-                            <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
                               Vacant
                             </span>
                           )}
@@ -386,27 +389,27 @@ export function ImportClient() {
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2 capitalize">
+                        <td className="px-4 py-2.5 capitalize text-slate-700">
                           {entry.classification.replace(/_/g, " ")}
                         </td>
-                        <td className="px-3 py-2 text-slate-600">
+                        <td className="px-4 py-2.5 text-slate-600 tabular-nums">
                           {entry.pastReading !== null && entry.presentReading !== null
                             ? `${entry.pastReading} → ${entry.presentReading}`
                             : entry.meterNote ?? "—"}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-4 py-2.5 text-right tabular-nums">
                           {formatINR(entry.electricityAmountPaise)}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-4 py-2.5 text-right tabular-nums">
                           {formatINR(entry.maintenanceAmountPaise)}
                         </td>
-                        <td className="px-3 py-2 text-right text-amber-700">
+                        <td className="px-4 py-2.5 text-right text-amber-700 tabular-nums">
                           {entry.priorDuesPaise > 0 ? formatINR(entry.priorDuesPaise) : "—"}
                         </td>
-                        <td className="px-3 py-2 text-right font-bold">
+                        <td className="px-4 py-2.5 text-right font-bold tabular-nums">
                           {formatINR(entry.printedTotalPaise)}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-4 py-2.5">
                           <button
                             type="button"
                             onClick={() =>
@@ -415,14 +418,16 @@ export function ImportClient() {
                                 clickedRef: entry.cellRefs.blockRange ?? entry.cellRefs.unit ?? "",
                               })
                             }
-                            className="px-2 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 font-mono text-[11px] underline"
+                            className="px-2 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 text-teal-700 font-mono text-[11px]"
                           >
                             {entry.cellRefs.unit ?? entry.cellRefs.blockRange}
                           </button>
                         </td>
-                        <td className="px-3 py-2 max-w-xs">
+                        <td className="px-4 py-2.5 max-w-xs">
                           {entry.validationMessages.length === 0 ? (
-                            <span className="text-emerald-700">OK</span>
+                            <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              OK
+                            </span>
                           ) : (
                             <div className="space-y-0.5">
                               {entry.validationMessages.map((m, idx) => (
@@ -461,15 +466,15 @@ export function ImportClient() {
       )}
 
       {/* Persistent Review Queue */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-amber-600" />
               Review Queue ({importQueue.length + billQueue.length} unresolved)
             </h2>
-            <p className="text-xs text-slate-500">
-              Unmapped units (London 4th,4,5 & unnumbered entry) and preserved arithmetic mismatches awaiting staff verification.
+            <p className="text-xs text-slate-500 mt-0.5">
+              Unmapped units (London 4th,4,5 &amp; unnumbered entry) and preserved arithmetic mismatches awaiting staff verification.
             </p>
           </div>
         </div>
@@ -481,7 +486,7 @@ export function ImportClient() {
             {importQueue.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3"
+                className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3"
               >
                 <div className="flex flex-wrap justify-between gap-2">
                   <div>
@@ -492,7 +497,7 @@ export function ImportClient() {
                       </span>
                       {item.occupant_name_hint ? ` (${item.occupant_name_hint})` : ""}
                     </p>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-slate-600 tabular-nums">
                       {item.source_file_name} → {item.sheet_name} ({item.cell_refs_json?.blockRange}) • Total:{" "}
                       <strong>{formatINR(item.printed_total_paise)}</strong>
                     </p>
@@ -506,7 +511,7 @@ export function ImportClient() {
                       setMapUnitInputs({ ...mapUnitInputs, [item.id]: e.target.value })
                     }
                     placeholder="Assign unit number (e.g. 4th,4,5 or Shop 2)"
-                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold w-56"
+                    className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold w-56"
                   />
                   <select
                     value={
@@ -519,7 +524,7 @@ export function ImportClient() {
                         [item.id]: e.target.value as "flat" | "shop" | "combined",
                       })
                     }
-                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                    className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium"
                   >
                     <option value="flat">Flat</option>
                     <option value="shop">Shop</option>
@@ -528,9 +533,9 @@ export function ImportClient() {
                   <button
                     type="button"
                     onClick={() => resolveUnmappedEntry(item)}
-                    className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                    className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
                   >
-                    Confirm Mapping & Issue Bill
+                    Confirm Mapping &amp; Issue Bill
                   </button>
                 </div>
               </div>
@@ -548,7 +553,7 @@ export function ImportClient() {
                     </p>
                     <p className="text-xs text-amber-900">{bill.mismatch_details}</p>
                   </div>
-                  <p className="text-sm font-bold text-slate-900">
+                  <p className="text-sm font-bold text-slate-900 tabular-nums">
                     Printed: {formatINR(bill.total_current_paise)}
                   </p>
                 </div>
@@ -560,12 +565,12 @@ export function ImportClient() {
                       setReasonInputs({ ...reasonInputs, [bill.id]: e.target.value })
                     }
                     placeholder="Audit note / resolution reason"
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs flex-1 min-w-[200px]"
+                    className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs flex-1 min-w-[200px]"
                   />
                   <button
                     type="button"
                     onClick={() => resolveBillMismatch(bill.id, "approve_printed")}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
                   >
                     Approve Printed Amount
                   </button>
@@ -573,7 +578,7 @@ export function ImportClient() {
                     <button
                       type="button"
                       onClick={() => resolveBillMismatch(bill.id, "adjust_to_computed")}
-                      className="px-3 py-1.5 rounded-lg border border-sky-600 text-sky-700 text-xs font-semibold hover:bg-sky-50"
+                      className="px-3.5 py-2 rounded-xl border border-teal-600 text-teal-700 text-xs font-semibold hover:bg-teal-50"
                     >
                       Recalculate from Meter Diff
                     </button>
@@ -587,11 +592,11 @@ export function ImportClient() {
 
       {/* Source Cell Inspector Modal */}
       {inspectedEntry && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Search className="w-4 h-4 text-sky-600" />
+                <Search className="w-4 h-4 text-teal-700" />
                 Source Cell Inspector — {inspectedEntry.clickedRef}
               </h3>
               <button
@@ -606,7 +611,7 @@ export function ImportClient() {
               Workbook: <strong>{inspectedEntry.entry.sourceFileName}</strong> → Sheet{" "}
               <strong>{inspectedEntry.entry.sheetName}</strong>
             </p>
-            <div className="bg-slate-900 text-slate-100 rounded-xl p-3 font-mono text-xs overflow-x-auto">
+            <div className="bg-slate-950 text-slate-100 rounded-xl p-3.5 font-mono text-xs overflow-x-auto">
               <pre>{JSON.stringify({ cellRefs: inspectedEntry.entry.cellRefs, raw: inspectedEntry.entry.rawPayload }, null, 2)}</pre>
             </div>
             <div className="space-y-1">

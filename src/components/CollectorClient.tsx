@@ -511,58 +511,63 @@ export function CollectorClient({
   );
 
   return (
-    <div className="space-y-5 max-w-4xl mx-auto">
+    <div className="space-y-6 max-w-4xl mx-auto">
       {/* Top Tabs: Need to Pay vs Collect Payment vs Collected */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2 grid grid-cols-3 gap-1.5 sm:gap-2 shadow-sm">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-1.5 grid grid-cols-3 gap-1.5 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveTab("pending")}
-          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
             activeTab === "pending"
-              ? "bg-slate-900 text-white"
-              : "text-slate-700 hover:bg-slate-100"
+              ? "bg-slate-900 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <Users className="w-4 h-4 shrink-0" />
-          <span>Need to Pay ({pendingPayers.length})</span>
+          <span className="truncate">Need to Pay ({pendingPayers.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab("collect")}
-          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
             activeTab === "collect"
-              ? "bg-emerald-600 text-white"
-              : "text-slate-700 hover:bg-slate-100"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <IndianRupee className="w-4 h-4 shrink-0" />
-          <span>Collect Payment</span>
+          <span className="truncate">Collect Payment</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab("collected")}
-          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
             activeTab === "collected"
-              ? "bg-sky-700 text-white"
-              : "text-slate-700 hover:bg-slate-100"
+              ? "bg-teal-700 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Collected ({postedCount})</span>
+          <span className="truncate">Collected ({postedCount})</span>
         </button>
       </div>
 
       {activeTab === "pending" && (
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h1 className="text-lg font-bold text-slate-900">
-                  Tenants & Owners Who Need to Pay
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+                  Outstanding Dues
+                </p>
+                <h1 className="text-lg font-bold tracking-tight text-slate-900 mt-0.5">
+                  Tenants &amp; Owners Who Need to Pay
                 </h1>
-                <p className="text-xs text-slate-500">
-                  {filteredPending.length} units owing {formatINR(filteredPendingTotals.total)} (Maint{" "}
-                  {formatINR(filteredPendingTotals.maint)} • Elec {formatINR(filteredPendingTotals.elec)}
+                <p className="text-xs text-slate-500 tabular-nums mt-0.5">
+                  {filteredPending.length} units owing{" "}
+                  <strong className="text-slate-900">{formatINR(filteredPendingTotals.total)}</strong>{" "}
+                  (Maint {formatINR(filteredPendingTotals.maint)} • Elec{" "}
+                  {formatINR(filteredPendingTotals.elec)}
                   {filteredPendingTotals.prior > 0
                     ? ` • Prior ${formatINR(filteredPendingTotals.prior)}`
                     : ""}

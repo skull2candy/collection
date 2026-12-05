@@ -397,7 +397,7 @@ export function UnitProfileClient({
             <button
               type="submit"
               disabled={savingSetup}
-              className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
             >
               <Save className="w-4 h-4" />
               {savingSetup ? "Saving..." : "Save Unit & Billing Setup"}
@@ -406,7 +406,7 @@ export function UnitProfileClient({
         </form>
 
         {/* Owner & Tenant Contacts */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900">
               Owner & Tenant Contacts

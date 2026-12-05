@@ -248,28 +248,33 @@ export function BillGeneratorClient({
 
   return (
     <form onSubmit={handleGenerate} className="space-y-5 max-w-3xl mx-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-        <div className="flex items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Generate Bill Immediately</h1>
-            <p className="text-xs sm:text-sm text-slate-500">
-              Select building, unit, enter reading (if applicable), and issue A4 PDF.
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+              Fast Bill Issuance
+            </p>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
+              Generate Bill Immediately
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Select building, unit, enter reading (if applicable), and generate shareable PNG / A4 PDF.
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-semibold">
+          <span className="px-3 py-1 rounded-full border border-teal-200 bg-teal-50 text-teal-700 text-xs font-semibold">
             IST
           </span>
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
             {error}
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
               1. Building
             </label>
             <select
@@ -282,7 +287,7 @@ export function BillGeneratorClient({
                 setCurrentReadingInput("");
                 setMeterResetConfirmed(false);
               }}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
             >
               {buildings.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -293,7 +298,7 @@ export function BillGeneratorClient({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
               2. Flat / Unit
             </label>
             <select
@@ -303,7 +308,7 @@ export function BillGeneratorClient({
                 setCurrentReadingInput("");
                 setMeterResetConfirmed(false);
               }}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
             >
               {buildingUnits.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -314,14 +319,14 @@ export function BillGeneratorClient({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
               Billing Month
             </label>
             <input
               type="month"
               value={billingPeriod}
               onChange={(e) => setBillingPeriod(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
         </div>
@@ -528,14 +533,14 @@ export function BillGeneratorClient({
           <button
             type="submit"
             disabled={submitting || (needsMeterReading && parsedCurrentReading === null)}
-            className="w-full py-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold text-base transition flex items-center justify-center gap-2"
+            className="w-full py-3.5 rounded-xl bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-xs"
           >
             {submitting ? (
               "Generating Bill..."
             ) : (
               <>
                 <FileText className="w-5 h-5" />
-                4. Generate Bill & Printable A4 PDF
+                4. Generate Bill &amp; Shareable PNG / PDF
               </>
             )}
           </button>

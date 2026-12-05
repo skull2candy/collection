@@ -51,11 +51,20 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-sky-600" />
-          Staff Users & Role Permissions
-        </h1>
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
+            Access Control
+          </p>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2 mt-0.5">
+            <ShieldCheck className="w-5 h-5 text-teal-700" />
+            Staff Users &amp; Role Permissions
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Provision staff credentials and adjust Admin, Billing Staff, or Collector permissions.
+          </p>
+        </div>
+
         {error && (
           <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
             {error}
@@ -69,7 +78,7 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Full Name"
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
           <input
             type="email"
@@ -77,7 +86,7 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Email"
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
           <input
             type="password"
@@ -86,12 +95,12 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password (8+ chars)"
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
           <select
             value={role}
             onChange={(e) => setRole(e.target.value as UserRole)}
-            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+            className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
           >
             <option value="collector">Collector</option>
             <option value="billing_staff">Billing Staff</option>
@@ -100,7 +109,7 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+            className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
           >
             <UserPlus className="w-4 h-4" />
             Add Staff
@@ -108,33 +117,43 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
         </form>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+      <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-xs">
         <table className="w-full text-xs text-left">
-          <thead className="bg-slate-100 text-slate-600 uppercase">
+          <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Email</th>
               <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Active</th>
+              <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-3 font-bold text-slate-900">{u.full_name}</td>
+              <tr key={u.id} className="hover:bg-slate-50/80">
+                <td className="px-4 py-3 font-semibold text-slate-900">{u.full_name}</td>
                 <td className="px-4 py-3 text-slate-600">{u.email}</td>
                 <td className="px-4 py-3">
                   <select
                     value={u.role}
                     onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
-                    className="px-2.5 py-1 rounded border border-slate-300 bg-white text-xs font-semibold"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
                   >
                     <option value="admin">Admin</option>
                     <option value="billing_staff">Billing Staff</option>
                     <option value="collector">Collector</option>
                   </select>
                 </td>
-                <td className="px-4 py-3">{u.is_active ? "Active" : "Disabled"}</td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                      u.is_active
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    {u.is_active ? "Active" : "Disabled"}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
