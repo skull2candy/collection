@@ -60,14 +60,16 @@ export default async function CollectPage({
     screenshot: screenshotMap[c.id] ?? null,
   }));
 
-  const initialTab =
+  const explicitTab: "pending" | "collect" | "collected" | undefined =
     tab === "collected"
       ? "collected"
       : tab === "pending"
         ? "pending"
         : unitId
           ? "collect"
-          : "pending";
+          : undefined;
+
+  const initialTab = explicitTab ?? "pending";
 
   return (
     <AppShell profile={profile}>
@@ -82,6 +84,7 @@ export default async function CollectPage({
         userRole={profile.role}
         initialBuildingId={buildingId}
         initialUnitId={unitId}
+        explicitTab={explicitTab}
         initialTab={initialTab}
       />
     </AppShell>

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Download, FileText, IndianRupee, Search, Share2 } from "lucide-react";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
+import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { renderBillPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
 import { formatINR } from "@/lib/money";
 import type { BillPdfInput } from "@/lib/pdf/generators";
@@ -68,10 +69,10 @@ export function BillsListClient({
   buildings: Array<{ id: string; name: string }>;
   bills: GeneratedBillListItem[];
 }) {
-  const [buildingFilter, setBuildingFilter] = useState("all");
-  const [periodFilter, setPeriodFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("active");
-  const [search, setSearch] = useState("");
+  const [buildingFilter, setBuildingFilter] = usePersistedState("bills_list_building", "all");
+  const [periodFilter, setPeriodFilter] = usePersistedState("bills_list_period", "");
+  const [statusFilter, setStatusFilter] = usePersistedState<string>("bills_list_status", "active");
+  const [search, setSearch] = usePersistedState("bills_list_search", "");
   const [notice, setNotice] = useState<string | null>(null);
 
   const filtered = useMemo(() => {

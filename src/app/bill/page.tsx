@@ -56,6 +56,7 @@ export default async function GenerateBillPage({
         units={(units ?? []) as any}
         bills={(bills ?? []) as unknown as GeneratedBillListItem[]}
         initialUnitId={unitId}
+        explicitTab={tab === "all" ? "all" : tab === "generate" ? "generate" : unitId ? "generate" : undefined}
         initialTab={tab === "all" ? "all" : "generate"}
       />
     </AppShell>

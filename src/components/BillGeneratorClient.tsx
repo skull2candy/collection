@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, FileText, Gauge, Zap } from "lucide-react";
 import { currentPeriodIST } from "@/lib/dates";
+import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { computeBillDraft, type ElectricitySlabTier } from "@/lib/services/billingService";
 import type { BillingMode } from "@/types/domain";
@@ -67,13 +68,22 @@ export function BillGeneratorClient({
   initialUnitId?: string;
 }) {
   const router = useRouter();
-  const initialUnit = units.find((u) => u.id === initialUnitId) ?? units[0];
+  const initialUnit = units.find((u) => u.id === initialUnitId);
 
-  const [buildingId, setBuildingId] = useState<string>(
-    initialUnit?.building_id ?? buildings[0]?.id ?? ""
+  const [buildingId, setBuildingId] = usePersistedState<string>(
+    "bill_gen_building",
+    buildings[0]?.id ?? "",
+    initialUnit?.building_id
   );
-  const [unitId, setUnitId] = useState<string>(initialUnit?.id ?? "");
-  const [billingPeriod, setBillingPeriod] = useState<string>(currentPeriodIST());
+  const [unitId, setUnitId] = usePersistedState<string>(
+    "bill_gen_unit",
+    units[0]?.id ?? "",
+    initialUnit?.id
+  );
+  const [billingPeriod, setBillingPeriod] = usePersistedState<string>(
+    "bill_gen_period",
+    currentPeriodIST()
+  );
   const [currentReadingInput, setCurrentReadingInput] = useState<string>("");
   const [meterResetConfirmed, setMeterResetConfirmed] = useState(false);
   const [maintenanceWaived, setMaintenanceWaived] = useState(false);
@@ -85,9 +95,13 @@ export function BillGeneratorClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const activeBuildingId = buildings.some((b) => b.id === buildingId)
+    ? buildingId
+    : (buildings[0]?.id ?? "");
+
   const buildingUnits = useMemo(
-    () => units.filter((u) => u.building_id === buildingId),
-    [units, buildingId]
+    () => units.filter((u) => u.building_id === activeBuildingId),
+    [units, activeBuildingId]
   );
 
   const selectedUnit = useMemo(
@@ -278,7 +292,7 @@ export function BillGeneratorClient({
               1. Building
             </label>
             <select
-              value={buildingId}
+              value={activeBuildingId}
               onChange={(e) => {
                 const nextBuildingId = e.target.value;
                 const nextFirstUnit = units.find((u) => u.building_id === nextBuildingId);

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { PageHeader, SectionCard, StatCard, StatusBadge } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
+import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import {
   downloadPngBlob,
   formatMeterReadingLabel,
@@ -129,13 +130,16 @@ export function DashboardClient({
   initialData: DashboardPayload;
 }) {
   const [data, setData] = useState<DashboardPayload>(initialData);
-  const [activeTab, setActiveTab] = useState<ReportType>("building_summary");
-  const [billPeriod, setBillPeriod] = useState("");
-  const [buildingId, setBuildingId] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [collectorName, setCollectorName] = useState("");
-  const [paymentMode, setPaymentMode] = useState("");
+  const [activeTab, setActiveTab] = usePersistedState<ReportType>(
+    "dash_active_tab",
+    "building_summary"
+  );
+  const [billPeriod, setBillPeriod] = usePersistedState("dash_period", "");
+  const [buildingId, setBuildingId] = usePersistedState("dash_building", "");
+  const [fromDate, setFromDate] = usePersistedState("dash_from_date", "");
+  const [toDate, setToDate] = usePersistedState("dash_to_date", "");
+  const [collectorName, setCollectorName] = usePersistedState("dash_collector", "");
+  const [paymentMode, setPaymentMode] = usePersistedState("dash_mode", "");
   const [loading, setLoading] = useState(false);
   const [exportingPng, setExportingPng] = useState<"pending" | "collected" | null>(null);
 

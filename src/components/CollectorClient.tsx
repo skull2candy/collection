@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
+import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import {
   downloadPngBlob,
   formatMeterReadingLabel,
@@ -133,6 +134,7 @@ export function CollectorClient({
   userRole,
   initialBuildingId,
   initialUnitId,
+  explicitTab,
   initialTab = "pending",
 }: {
   buildings: BuildingOption[];
@@ -144,29 +146,57 @@ export function CollectorClient({
   userRole: UserRole;
   initialBuildingId?: string;
   initialUnitId?: string;
+  explicitTab?: "pending" | "collect" | "collected";
   initialTab?: "pending" | "collect" | "collected";
 }) {
-  const [activeTab, setActiveTab] = useState<"pending" | "collect" | "collected">(initialTab);
+  const [activeTab, setActiveTab] = usePersistedState<"pending" | "collect" | "collected">(
+    "collect_active_tab",
+    initialTab,
+    explicitTab
+  );
   const [pendingPayers, setPendingPayers] = useState<PendingPayerItem[]>(initialPendingPayers);
   const [collectedPayments, setCollectedPayments] =
     useState<CollectionRow[]>(initialCollectedPayments);
-  const [pendingBuildingFilter, setPendingBuildingFilter] = useState("all");
-  const [pendingRoleFilter, setPendingRoleFilter] = useState<"all" | "tenant" | "owner" | "overdue">("all");
-  const [pendingSearch, setPendingSearch] = useState("");
-  const [collectedBuildingFilter, setCollectedBuildingFilter] = useState("all");
-  const [collectedModeFilter, setCollectedModeFilter] = useState("all");
-  const [collectedStatusFilter, setCollectedStatusFilter] = useState<"posted" | "all" | "reversed">("posted");
-  const [collectedSearch, setCollectedSearch] = useState("");
+  const [pendingBuildingFilter, setPendingBuildingFilter] = usePersistedState(
+    "collect_pending_building",
+    "all"
+  );
+  const [pendingRoleFilter, setPendingRoleFilter] = usePersistedState<
+    "all" | "tenant" | "owner" | "overdue"
+  >("collect_pending_role", "all");
+  const [pendingSearch, setPendingSearch] = usePersistedState("collect_pending_search", "");
+  const [collectedBuildingFilter, setCollectedBuildingFilter] = usePersistedState(
+    "collect_collected_building",
+    "all"
+  );
+  const [collectedModeFilter, setCollectedModeFilter] = usePersistedState(
+    "collect_collected_mode",
+    "all"
+  );
+  const [collectedStatusFilter, setCollectedStatusFilter] = usePersistedState<
+    "posted" | "all" | "reversed"
+  >("collect_collected_status", "posted");
+  const [collectedSearch, setCollectedSearch] = usePersistedState(
+    "collect_collected_search",
+    ""
+  );
 
-  const [buildingId, setBuildingId] = useState(
-    initialBuildingId || buildings[0]?.id || ""
+  const [buildingId, setBuildingId] = usePersistedState(
+    "collect_form_building",
+    buildings[0]?.id || "",
+    initialBuildingId
   );
+  const activeBuildingId = buildings.some((b) => b.id === buildingId)
+    ? buildingId
+    : (buildings[0]?.id ?? "");
   const buildingUnits = useMemo(
-    () => units.filter((u) => u.building_id === buildingId),
-    [units, buildingId]
+    () => units.filter((u) => u.building_id === activeBuildingId),
+    [units, activeBuildingId]
   );
-  const [unitId, setUnitId] = useState(
-    initialUnitId || buildingUnits[0]?.id || ""
+  const [unitId, setUnitId] = usePersistedState(
+    "collect_form_unit",
+    buildingUnits[0]?.id || "",
+    initialUnitId
   );
 
   const [bills, setBills] = useState<UnpaidBill[]>([]);
@@ -178,7 +208,10 @@ export function CollectorClient({
   // Key format: `bill:<billId>:<head>` or `ob:<obId>`
   const [allocInputs, setAllocInputs] = useState<Record<string, string>>({});
   const [collectionDate, setCollectionDate] = useState(todayIST());
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>("upi");
+  const [paymentMode, setPaymentMode] = usePersistedState<PaymentMode>(
+    "collect_form_mode",
+    "upi"
+  );
   const [referenceNumber, setReferenceNumber] = useState("");
   const [notes, setNotes] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState("");
@@ -456,7 +489,7 @@ export function CollectorClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           idempotencyKey: reqKey,
-          buildingId,
+          buildingId: activeBuildingId,
           unitId: activeUnitId,
           collectionDate,
           amountPaise: computedAllocations.totalEnteringPaise,
@@ -1433,7 +1466,7 @@ export function CollectorClient({
               Building
             </label>
             <select
-              value={buildingId}
+              value={activeBuildingId}
               onChange={(e) => {
                 const nextBuildingId = e.target.value;
                 const nextUnit = units.find((u) => u.building_id === nextBuildingId);

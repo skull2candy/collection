@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
 import { FileText, PlusCircle } from "lucide-react";
 import { BillGeneratorClient } from "@/components/BillGeneratorClient";
 import { BillsListClient, type GeneratedBillListItem } from "@/components/BillsListClient";
+import { usePersistedState } from "@/lib/hooks/usePersistedState";
 
 export function BillPageTabsClient({
   buildings,
   units,
   bills,
   initialUnitId,
+  explicitTab,
   initialTab = "generate",
 }: {
   buildings: Array<{ id: string; name: string; code: string }>;
@@ -17,9 +18,14 @@ export function BillPageTabsClient({
   units: any[];
   bills: GeneratedBillListItem[];
   initialUnitId?: string;
+  explicitTab?: "generate" | "all";
   initialTab?: "generate" | "all";
 }) {
-  const [activeTab, setActiveTab] = useState<"generate" | "all">(initialTab);
+  const [activeTab, setActiveTab] = usePersistedState<"generate" | "all">(
+    "bill_page_tab",
+    initialTab,
+    explicitTab
+  );
   const activeCount = bills.filter((b) => b.status !== "void").length;
 
   return (

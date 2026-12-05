@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, Plus, Search } from "lucide-react";
+import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { formatINR } from "@/lib/money";
 
 interface UnitListItem {
@@ -50,8 +51,8 @@ export function UnitsDirectoryClient({
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const [buildingFilter, setBuildingFilter] = useState("all");
-  const [search, setSearch] = useState("");
+  const [buildingFilter, setBuildingFilter] = usePersistedState("units_dir_building", "all");
+  const [search, setSearch] = usePersistedState("units_dir_search", "");
   const [showAddUnit, setShowAddUnit] = useState(false);
 
   const [newUnitBuildingId, setNewUnitBuildingId] = useState(buildings[0]?.id ?? "");
