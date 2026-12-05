@@ -21,6 +21,7 @@ import { PageHeader, SectionCard, StatCard, StatusBadge } from "@/components/ui"
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import {
   downloadPngBlob,
+  formatMeterReadingLabel,
   renderBuildingCollectedPngBlob,
   renderBuildingPendingPngBlob,
 } from "@/lib/image/pngGenerator";
@@ -154,6 +155,11 @@ export function DashboardClient({
             buildingName: r.buildingName,
             unitNumber: r.unitNumber,
             payerLabel: r.tenantName || r.ownerName || "Resident / Owner",
+            meterReading: formatMeterReadingLabel(
+              r.pastReading,
+              r.currentReading,
+              r.unitsConsumed
+            ),
             maintenanceDuePaise: Number(r.maintenanceDuePaise ?? 0),
             electricityDuePaise: Number(r.electricityDuePaise ?? 0),
             priorDuePaise: 0,
@@ -173,6 +179,7 @@ export function DashboardClient({
             collectionDate: r.collectionDate,
             paymentMode: r.paymentMode,
             collectorName: r.collectorName,
+            meterReading: r.meterReading ?? null,
             maintenancePaidPaise: Number(r.maintenancePaidPaise ?? 0),
             electricityPaidPaise: Number(r.electricityPaidPaise ?? 0),
             otherPaidPaise: 0,

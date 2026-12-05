@@ -20,6 +20,7 @@ export interface PendingPayerItem {
   earliestDueDate: string | null;
   isOverdue: boolean;
   hasUnverifiedImported: boolean;
+  meterReading: string | null;
 }
 
 export async function fetchPendingPayers(
@@ -44,10 +45,11 @@ export async function fetchPendingPayers(
   let billsQ = supabase
     .from("bills")
     .select(
-      "id, unit_id, due_date, receipt_verification_status, electricity_amount_paise, electricity_paid_paise, maintenance_amount_paise, maintenance_paid_paise, adjustment_amount_paise, adjustment_paid_paise"
+      "id, unit_id, billing_period, due_date, receipt_verification_status, past_reading, current_reading, units_consumed, electricity_amount_paise, electricity_paid_paise, maintenance_amount_paise, maintenance_paid_paise, adjustment_amount_paise, adjustment_paid_paise"
     )
     .neq("status", "void")
-    .neq("status", "paid");
+    .neq("status", "paid")
+    .order("billing_period", { ascending: false });
   if (buildingId) billsQ = billsQ.eq("building_id", buildingId);
 
   let obQ = supabase
@@ -99,6 +101,7 @@ export async function fetchPendingPayers(
       earliestDueDate: null,
       isOverdue: false,
       hasUnverifiedImported: false,
+      meterReading: null,
     });
   }
 
@@ -110,6 +113,17 @@ export async function fetchPendingPayers(
     const aDue = Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
     const sum = mDue + eDue + aDue;
     if (sum <= 0) continue;
+
+    if (!item.meterReading && (b.past_reading !== null || b.current_reading !== null)) {
+      if (b.past_reading !== null && b.current_reading !== null) {
+        const u = b.units_consumed ?? Math.max(0, Number(b.current_reading) - Number(b.past_reading));
+        item.meterReading = `${u} u • ${b.past_reading} | ${b.current_reading}`;
+      } else if (b.current_reading !== null) {
+        item.meterReading = `Curr: ${b.current_reading}`;
+      } else {
+        item.meterReading = `Prev: ${b.past_reading}`;
+      }
+    }
 
     item.maintenanceDuePaise += mDue;
     item.electricityDuePaise += eDue;

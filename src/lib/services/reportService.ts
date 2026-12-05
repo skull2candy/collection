@@ -298,9 +298,15 @@ export async function fetchDashboardAndReports(
         : 0,
   }));
 
+  const billById = new Map(billRows.map((b) => [b.id, b]));
+
   // Daily Collections report rows
   const dailyCollections = colRows.map((c) => {
-    const allocs = (c.allocations ?? []) as Array<{ charge_head: string; amount_paise: number }>;
+    const allocs = (c.allocations ?? []) as Array<{
+      charge_head: string;
+      amount_paise: number;
+      bill_id?: string | null;
+    }>;
     const maintPaid = allocs
       .filter((a) => a.charge_head === "maintenance")
       .reduce((s, a) => s + Number(a.amount_paise), 0);
@@ -310,6 +316,24 @@ export async function fetchDashboardAndReports(
     const otherPaid = allocs
       .filter((a) => a.charge_head !== "maintenance" && a.charge_head !== "electricity")
       .reduce((s, a) => s + Number(a.amount_paise), 0);
+
+    let meterReading: string | null = null;
+    for (const a of allocs) {
+      if (!a.bill_id) continue;
+      const b = billById.get(a.bill_id);
+      if (b && (b.past_reading !== null || b.current_reading !== null)) {
+        if (b.past_reading !== null && b.current_reading !== null) {
+          const u = b.units_consumed ?? Math.max(0, Number(b.current_reading) - Number(b.past_reading));
+          meterReading = `${u} u • ${b.past_reading} | ${b.current_reading}`;
+        } else if (b.current_reading !== null) {
+          meterReading = `Curr: ${b.current_reading}`;
+        } else {
+          meterReading = `Prev: ${b.past_reading}`;
+        }
+        break;
+      }
+    }
+
     return {
       collectionId: c.id,
       receiptNumber: c.receipt_number,
@@ -325,6 +349,7 @@ export async function fetchDashboardAndReports(
       electricityPaidPaise: elecPaid,
       otherPaidPaise: otherPaid,
       amountPaise: Number(c.amount_paise),
+      meterReading,
     };
   });
 
@@ -393,6 +418,9 @@ export async function fetchDashboardAndReports(
         electricityDuePaise: elecDue,
         adjustmentDuePaise: adjDue,
         totalDuePaise: totalDue,
+        pastReading: b.past_reading,
+        currentReading: b.current_reading,
+        unitsConsumed: b.units_consumed,
       };
     })
     .filter((r) => r.totalDuePaise > 0);

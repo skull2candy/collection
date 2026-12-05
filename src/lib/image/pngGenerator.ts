@@ -477,11 +477,28 @@ export async function renderReceiptPngBlob(input: ReceiptPdfInput): Promise<Blob
   return canvasToPngBlob(canvas);
 }
 
+export function formatMeterReadingLabel(
+  pastReading: number | null | undefined,
+  currentReading: number | null | undefined,
+  unitsConsumed?: number | null
+): string | null {
+  if (pastReading === null || pastReading === undefined) {
+    if (currentReading === null || currentReading === undefined) return null;
+    return `Curr: ${currentReading}`;
+  }
+  if (currentReading === null || currentReading === undefined) {
+    return `Prev: ${pastReading}`;
+  }
+  const units = unitsConsumed ?? Math.max(0, Number(currentReading) - Number(pastReading));
+  return `${units} u • ${pastReading} | ${currentReading}`;
+}
+
 export interface BuildingPendingPngRow {
   buildingId: string;
   buildingName: string;
   unitNumber: string;
   payerLabel: string;
+  meterReading?: string | null;
   isOverdue?: boolean;
   isVacant?: boolean;
   maintenanceDuePaise: number;
@@ -505,6 +522,7 @@ export interface BuildingCollectedPngRow {
   paymentMode: string;
   collectorName: string;
   referenceNumber?: string | null;
+  meterReading?: string | null;
   maintenancePaidPaise: number;
   electricityPaidPaise: number;
   otherPaidPaise: number;
@@ -665,12 +683,13 @@ export async function renderBuildingPendingPngBlob(
     ctx.fillText("All units are settled — no pending payments!", width / 2, y + 68);
     ctx.textAlign = "left";
   } else {
-    const colUnitX = margin + 20;
-    const colPayerX = margin + 175;
-    const colMaintX = width - margin - 410;
-    const colElecX = width - margin - 280;
-    const colPriorX = width - margin - 155;
-    const colTotalX = width - margin - 20;
+    const colUnitX = margin + 18;
+    const colPayerX = margin + 125;
+    const colReadingX = margin + 395;
+    const colMaintX = width - margin - 365;
+    const colElecX = width - margin - 255;
+    const colPriorX = width - margin - 145;
+    const colTotalX = width - margin - 18;
 
     for (const group of groups) {
       const boxH =
@@ -704,9 +723,10 @@ export async function renderBuildingPendingPngBlob(
       ctx.fillStyle = "#F1F5F9";
       ctx.fillRect(margin + 1, curY, contentW - 2, groupTableHeaderHeight);
       ctx.fillStyle = "#475569";
-      ctx.font = `700 15px ${FONT_FAMILY}`;
+      ctx.font = `700 14px ${FONT_FAMILY}`;
       ctx.fillText("UNIT", colUnitX, curY + 27);
       ctx.fillText("TENANT / OWNER", colPayerX, curY + 27);
+      ctx.fillText("UNITS (PREV | CURR)", colReadingX, curY + 27);
       ctx.textAlign = "right";
       ctx.fillText("MAINT", colMaintX, curY + 27);
       ctx.fillText("ELEC", colElecX, curY + 27);
@@ -722,23 +742,31 @@ export async function renderBuildingPendingPngBlob(
         }
 
         ctx.fillStyle = "#0F172A";
-        ctx.font = `700 18px ${FONT_FAMILY}`;
+        ctx.font = `700 17px ${FONT_FAMILY}`;
         const unitLabel = `${row.unitNumber}${row.isOverdue ? " !" : ""}`;
-        ctx.fillText(truncateText(ctx, unitLabel, 140), colUnitX, curY + 32);
+        ctx.fillText(truncateText(ctx, unitLabel, 98), colUnitX, curY + 32);
 
         ctx.fillStyle = row.isOverdue ? "#BE123C" : "#334155";
-        ctx.font = `500 17px ${FONT_FAMILY}`;
-        ctx.fillText(truncateText(ctx, row.payerLabel || "Resident / Owner", 360), colPayerX, curY + 32);
+        ctx.font = `500 16px ${FONT_FAMILY}`;
+        ctx.fillText(truncateText(ctx, row.payerLabel || "Resident / Owner", 255), colPayerX, curY + 32);
+
+        ctx.fillStyle = row.meterReading ? "#0F766E" : "#94A3B8";
+        ctx.font = `600 15px ${FONT_FAMILY}`;
+        ctx.fillText(
+          truncateText(ctx, row.meterReading || "—", 220),
+          colReadingX,
+          curY + 32
+        );
 
         ctx.textAlign = "right";
         ctx.fillStyle = "#334155";
-        ctx.font = `500 17px ${FONT_FAMILY}`;
+        ctx.font = `500 16px ${FONT_FAMILY}`;
         ctx.fillText(formatINR(row.maintenanceDuePaise), colMaintX, curY + 32);
         ctx.fillText(formatINR(row.electricityDuePaise), colElecX, curY + 32);
         ctx.fillStyle = row.priorDuePaise > 0 ? "#B45309" : "#94A3B8";
         ctx.fillText(row.priorDuePaise > 0 ? formatINR(row.priorDuePaise) : "—", colPriorX, curY + 32);
         ctx.fillStyle = "#0F172A";
-        ctx.font = `800 18px ${FONT_FAMILY}`;
+        ctx.font = `800 17px ${FONT_FAMILY}`;
         ctx.fillText(formatINR(row.totalDuePaise), colTotalX, curY + 32);
         ctx.textAlign = "left";
 
@@ -903,12 +931,13 @@ export async function renderBuildingCollectedPngBlob(
     ctx.fillText("No collected receipts found for the selected filter.", width / 2, y + 68);
     ctx.textAlign = "left";
   } else {
-    const colReceiptX = margin + 20;
-    const colUnitX = margin + 265;
-    const colModeX = margin + 390;
-    const colMaintX = width - margin - 300;
-    const colElecX = width - margin - 165;
-    const colTotalX = width - margin - 20;
+    const colReceiptX = margin + 18;
+    const colUnitX = margin + 235;
+    const colReadingX = margin + 335;
+    const colModeX = margin + 560;
+    const colMaintX = width - margin - 255;
+    const colElecX = width - margin - 140;
+    const colTotalX = width - margin - 18;
 
     for (const group of groups) {
       const boxH =
@@ -942,9 +971,10 @@ export async function renderBuildingCollectedPngBlob(
       ctx.fillStyle = "#F1F5F9";
       ctx.fillRect(margin + 1, curY, contentW - 2, groupTableHeaderHeight);
       ctx.fillStyle = "#475569";
-      ctx.font = `700 15px ${FONT_FAMILY}`;
+      ctx.font = `700 14px ${FONT_FAMILY}`;
       ctx.fillText("RECEIPT & DATE", colReceiptX, curY + 27);
       ctx.fillText("UNIT", colUnitX, curY + 27);
+      ctx.fillText("UNITS (PREV | CURR)", colReadingX, curY + 27);
       ctx.fillText("MODE & COLLECTOR", colModeX, curY + 27);
       ctx.textAlign = "right";
       ctx.fillText("MAINT", colMaintX, curY + 27);
@@ -960,31 +990,39 @@ export async function renderBuildingCollectedPngBlob(
         }
 
         ctx.fillStyle = "#0F172A";
-        ctx.font = `700 16px ${FONT_FAMILY}`;
+        ctx.font = `700 15px ${FONT_FAMILY}`;
         ctx.fillText(
-          truncateText(ctx, `${row.receiptNumber} • ${formatDateIST(row.collectionDate)}`, 230),
+          truncateText(ctx, `${row.receiptNumber} • ${formatDateIST(row.collectionDate)}`, 208),
           colReceiptX,
           curY + 32
         );
 
         ctx.fillStyle = "#0F172A";
-        ctx.font = `700 17px ${FONT_FAMILY}`;
-        ctx.fillText(truncateText(ctx, row.unitNumber, 110), colUnitX, curY + 32);
+        ctx.font = `700 16px ${FONT_FAMILY}`;
+        ctx.fillText(truncateText(ctx, row.unitNumber, 92), colUnitX, curY + 32);
+
+        ctx.fillStyle = row.meterReading ? "#0F766E" : "#94A3B8";
+        ctx.font = `600 15px ${FONT_FAMILY}`;
+        ctx.fillText(
+          truncateText(ctx, row.meterReading || "—", 215),
+          colReadingX,
+          curY + 32
+        );
 
         ctx.fillStyle = "#334155";
-        ctx.font = `500 16px ${FONT_FAMILY}`;
+        ctx.font = `500 15px ${FONT_FAMILY}`;
         const modeText = `${row.paymentMode.replace(/_/g, " ").toUpperCase()} • ${row.collectorName}${
           row.referenceNumber ? ` (${row.referenceNumber})` : ""
         }`;
-        ctx.fillText(truncateText(ctx, modeText, 300), colModeX, curY + 32);
+        ctx.fillText(truncateText(ctx, modeText, 185), colModeX, curY + 32);
 
         ctx.textAlign = "right";
         ctx.fillStyle = "#334155";
-        ctx.font = `500 17px ${FONT_FAMILY}`;
+        ctx.font = `500 16px ${FONT_FAMILY}`;
         ctx.fillText(formatINR(row.maintenancePaidPaise), colMaintX, curY + 32);
         ctx.fillText(formatINR(row.electricityPaidPaise), colElecX, curY + 32);
         ctx.fillStyle = "#047857";
-        ctx.font = `800 18px ${FONT_FAMILY}`;
+        ctx.font = `800 17px ${FONT_FAMILY}`;
         ctx.fillText(formatINR(row.totalPaidPaise), colTotalX, curY + 32);
         ctx.textAlign = "left";
 

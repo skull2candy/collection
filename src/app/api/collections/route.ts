@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       unit:units(id, unit_number),
       allocations:collection_allocations(
         *,
-        bill:bills(id, bill_number, billing_period),
+        bill:bills(id, bill_number, billing_period, past_reading, current_reading, units_consumed),
         opening_balance:opening_balances(id, source_period)
       )
     `

@@ -21,6 +21,7 @@ import { Modal } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import {
   downloadPngBlob,
+  formatMeterReadingLabel,
   renderBuildingCollectedPngBlob,
   renderBuildingPendingPngBlob,
   renderReceiptPngBlob,
@@ -101,7 +102,13 @@ interface CollectionRow {
   allocations?: Array<{
     charge_head: string;
     amount_paise: number;
-    bill?: { bill_number: string; billing_period?: string } | null;
+    bill?: {
+      bill_number: string;
+      billing_period?: string;
+      past_reading?: number | null;
+      current_reading?: number | null;
+      units_consumed?: number | null;
+    } | null;
   }>;
 }
 
@@ -682,6 +689,7 @@ export function CollectorClient({
           unitNumber: item.unitNumber,
           payerLabel:
             item.tenant?.name || item.owner?.name || "Resident / Owner",
+          meterReading: item.meterReading,
           isOverdue: item.isOverdue,
           isVacant: item.isVacant,
           maintenanceDuePaise: item.maintenanceDuePaise,
@@ -733,10 +741,18 @@ export function CollectorClient({
           let maint = 0;
           let elec = 0;
           let other = 0;
+          let meterReading: string | null = null;
           for (const a of c.allocations ?? []) {
             if (a.charge_head === "maintenance") maint += Number(a.amount_paise);
             else if (a.charge_head === "electricity") elec += Number(a.amount_paise);
             else other += Number(a.amount_paise);
+            if (!meterReading && a.bill) {
+              meterReading = formatMeterReadingLabel(
+                a.bill.past_reading,
+                a.bill.current_reading,
+                a.bill.units_consumed
+              );
+            }
           }
           return {
             buildingId: c.building_id || c.building?.id || c.building?.name || "",
@@ -747,6 +763,7 @@ export function CollectorClient({
             paymentMode: c.payment_mode,
             collectorName: c.collected_by_name,
             referenceNumber: c.reference_number,
+            meterReading,
             maintenancePaidPaise: maint,
             electricityPaidPaise: elec,
             otherPaidPaise: other,
