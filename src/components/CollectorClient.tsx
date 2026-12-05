@@ -482,6 +482,10 @@ export function CollectorClient({
       setError("Enter at least one payment allocation amount.");
       return;
     }
+    if (supportsPaymentScreenshot(paymentMode) && !screenshotFile) {
+      setError("Payment screenshot is mandatory for UPI, Bank Transfer, and Cheque payments.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
 
@@ -489,22 +493,36 @@ export function CollectorClient({
     if (!idempotencyKey) setIdempotencyKey(reqKey);
 
     try {
-      const res = await fetch("/api/collections", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          idempotencyKey: reqKey,
-          buildingId: activeBuildingId,
-          unitId: activeUnitId,
-          collectionDate,
-          amountPaise: computedAllocations.totalEnteringPaise,
-          paymentMode,
-          referenceNumber: referenceNumber.trim() || null,
-          collectedByName: collectorName,
-          notes: notes.trim() || null,
-          allocations: computedAllocations.items,
-        }),
-      });
+      const payloadObj = {
+        idempotencyKey: reqKey,
+        buildingId: activeBuildingId,
+        unitId: activeUnitId,
+        collectionDate,
+        amountPaise: computedAllocations.totalEnteringPaise,
+        paymentMode,
+        referenceNumber: referenceNumber.trim() || null,
+        collectedByName: collectorName,
+        notes: notes.trim() || null,
+        allocations: computedAllocations.items,
+      };
+
+      let res: Response;
+      if (supportsPaymentScreenshot(paymentMode) && screenshotFile) {
+        const fd = new FormData();
+        fd.append("payload", JSON.stringify(payloadObj));
+        fd.append("file", screenshotFile);
+        res = await fetch("/api/collections", {
+          method: "POST",
+          body: fd,
+        });
+      } else {
+        res = await fetch("/api/collections", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payloadObj),
+        });
+      }
+
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Failed to record payment");
@@ -512,27 +530,12 @@ export function CollectorClient({
         return;
       }
 
-      let savedScreenshot: ScreenshotMeta | null = null;
-      let screenshotWarning: string | null = null;
-      if (screenshotFile && supportsPaymentScreenshot(paymentMode)) {
-        const uploadOutcome = await uploadScreenshotForCollection(
-          data.collectionId,
-          screenshotFile
-        );
-        if (uploadOutcome.ok && uploadOutcome.screenshot) {
-          savedScreenshot = uploadOutcome.screenshot;
-        } else {
-          screenshotWarning =
-            uploadOutcome.error ?? "Payment was recorded, but screenshot upload failed.";
-        }
-      }
-
       setReceiptResult({
         collectionId: data.collectionId,
         receiptNumber: data.receiptNumber,
         paymentMode,
-        screenshot: savedScreenshot,
-        screenshotWarning,
+        screenshot: (data.screenshot as ScreenshotMeta | null) ?? null,
+        screenshotWarning: null,
       });
       // Pre-fetch full receipt breakdown so Share PNG executes immediately inside tap gesture
       fetch(`/api/receipts/${data.collectionId}`)
@@ -1771,22 +1774,45 @@ export function CollectorClient({
             </div>
 
             {supportsPaymentScreenshot(paymentMode) && (
-              <div className="rounded-xl border border-dashed border-teal-300 bg-teal-50/40 p-3.5 space-y-2.5">
+              <div
+                className={`rounded-xl border border-dashed p-3.5 space-y-2.5 ${
+                  screenshotFile
+                    ? "border-emerald-300 bg-emerald-50/40"
+                    : "border-rose-300 bg-rose-50/40"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-100 text-teal-700">
+                    <div
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                        screenshotFile
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-rose-100 text-rose-700"
+                      }`}
+                    >
                       <Camera className="w-4 h-4" />
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-slate-900">
-                        {paymentMode === "upi"
-                          ? "UPI Payment Screenshot"
-                          : paymentMode === "bank_transfer"
-                            ? "Bank Transfer Screenshot / Slip"
-                            : "Cheque Photo / Deposit Slip"}
+                      <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <span>
+                          {paymentMode === "upi"
+                            ? "UPI Payment Screenshot *"
+                            : paymentMode === "bank_transfer"
+                              ? "Bank Transfer Screenshot / Slip *"
+                              : "Cheque Photo / Deposit Slip *"}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            screenshotFile
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-rose-100 text-rose-800"
+                          }`}
+                        >
+                          {screenshotFile ? "Attached" : "Required"}
+                        </span>
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Saved to Screenshot Database • PNG, JPG, WEBP up to 5 MB
+                        Mandatory before recording • PNG, JPG, WEBP up to 5 MB
                         {!screenshotDbConfigured ? " (active when deployed on Vercel)" : ""}
                       </p>
                     </div>
@@ -1807,7 +1833,7 @@ export function CollectorClient({
                   <span>
                     {screenshotFile
                       ? `${screenshotFile.name} (${Math.max(1, Math.round(screenshotFile.size / 1024))} KB)`
-                      : "Choose Screenshot Image"}
+                      : "Upload Payment Screenshot (Required)"}
                   </span>
                   <input
                     type="file"
@@ -1843,13 +1869,19 @@ export function CollectorClient({
 
             <button
               type="submit"
-              disabled={submitting || computedAllocations.totalEnteringPaise <= 0}
+              disabled={
+                submitting ||
+                computedAllocations.totalEnteringPaise <= 0 ||
+                (supportsPaymentScreenshot(paymentMode) && !screenshotFile)
+              }
               className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-base flex items-center justify-center gap-2 transition"
             >
               <IndianRupee className="w-5 h-5" />
               {submitting
                 ? "Recording..."
-                : `Record Payment (${formatINR(computedAllocations.totalEnteringPaise)}) & Generate Receipt`}
+                : supportsPaymentScreenshot(paymentMode) && !screenshotFile
+                  ? `Upload ${paymentMode.replace(/_/g, " ").toUpperCase()} Screenshot to Record`
+                  : `Record Payment (${formatINR(computedAllocations.totalEnteringPaise)}) & Generate Receipt`}
             </button>
           </div>
         )}
