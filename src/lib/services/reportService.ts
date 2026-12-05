@@ -70,7 +70,7 @@ export async function fetchDashboardAndReports(
   let unitsQuery = supabase
     .from("units")
     .select(
-      "id, building_id, unit_number, is_vacant, occupancies:unit_occupancies(role, is_current, contact:contacts(full_name, whatsapp_number))"
+      "id, building_id, unit_number, unit_type, is_vacant, occupancies:unit_occupancies(role, is_current, contact:contacts(full_name, whatsapp_number))"
     );
   if (filters.buildingId) unitsQuery = unitsQuery.eq("building_id", filters.buildingId);
   if (filters.unitId) unitsQuery = unitsQuery.eq("id", filters.unitId);
@@ -90,20 +90,32 @@ export async function fetchDashboardAndReports(
   const colRows = collections ?? [];
   const today = todayIST();
 
-  // Map unit occupancies for quick lookup
+  // Map unit occupancies & building lookup for quick access
+  const buildingNameById = new Map<string, string>(
+    (buildings ?? []).map((b) => [b.id, b.name])
+  );
   const unitContactMap = new Map<
     string,
-    { ownerName: string | null; tenantName: string | null }
+    {
+      ownerName: string | null;
+      ownerWhatsapp: string | null;
+      tenantName: string | null;
+      tenantWhatsapp: string | null;
+    }
   >();
   for (const u of unitRows) {
     const occs = (u.occupancies ?? []) as unknown as Array<{
       role: string;
       is_current: boolean;
-      contact: { full_name: string } | null;
+      contact: { full_name: string; whatsapp_number: string | null } | null;
     }>;
+    const owner = occs.find((o) => o.is_current && o.role === "owner")?.contact ?? null;
+    const tenant = occs.find((o) => o.is_current && o.role === "tenant")?.contact ?? null;
     unitContactMap.set(u.id, {
-      ownerName: occs.find((o) => o.is_current && o.role === "owner")?.contact?.full_name ?? null,
-      tenantName: occs.find((o) => o.is_current && o.role === "tenant")?.contact?.full_name ?? null,
+      ownerName: owner?.full_name ?? null,
+      ownerWhatsapp: owner?.whatsapp_number ?? null,
+      tenantName: tenant?.full_name ?? null,
+      tenantWhatsapp: tenant?.whatsapp_number ?? null,
     });
   }
 
@@ -537,6 +549,155 @@ export async function fetchDashboardAndReports(
     return { ...ev, runningBalancePaise: running };
   });
 
+  // Combined Unit-Level Records (everything per unit/bill for Building-wise & Combined Excel sheets)
+  const latestColByBillId = new Map<string, (typeof colRows)[number]>();
+  const latestColByUnitId = new Map<string, (typeof colRows)[number]>();
+  for (const c of colRows) {
+    if (!latestColByUnitId.has(c.unit_id)) {
+      latestColByUnitId.set(c.unit_id, c);
+    }
+    const allocs = (c.allocations ?? []) as Array<{ bill_id?: string | null }>;
+    for (const a of allocs) {
+      if (a.bill_id && !latestColByBillId.has(a.bill_id)) {
+        latestColByBillId.set(a.bill_id, c);
+      }
+    }
+  }
+
+  const obDueByUnitId = new Map<string, number>();
+  for (const ob of openingRows) {
+    const rem = Math.max(0, Number(ob.amount_paise) - Number(ob.paid_paise));
+    obDueByUnitId.set(ob.unit_id, (obDueByUnitId.get(ob.unit_id) ?? 0) + rem);
+  }
+
+  const unitInfoById = new Map(unitRows.map((u) => [u.id, u]));
+  const combinedUnitRecords: Array<{
+    buildingId: string;
+    buildingName: string;
+    unitId: string;
+    unitNumber: string;
+    unitType: string;
+    isVacant: boolean;
+    tenantName: string;
+    tenantWhatsapp: string;
+    ownerName: string;
+    ownerWhatsapp: string;
+    billNumber: string;
+    billingPeriod: string;
+    billStatus: string;
+    pastReading: number | null;
+    currentReading: number | null;
+    unitsConsumed: number | null;
+    maintenanceBilledPaise: number;
+    electricityBilledPaise: number;
+    totalBilledPaise: number;
+    maintenancePaidPaise: number;
+    electricityPaidPaise: number;
+    totalPaidPaise: number;
+    remainingDuePaise: number;
+    priorDuePaise: number;
+    collectionId: string | null;
+    receiptNumber: string;
+    latestPayDate: string | null;
+    paymentMode: string;
+    collectorName: string;
+    referenceNumber: string;
+  }> = [];
+
+  const unitsWithBillIds = new Set<string>();
+  for (const b of billRows) {
+    unitsWithBillIds.add(b.unit_id);
+    const uInfo = unitInfoById.get(b.unit_id);
+    const contacts = unitContactMap.get(b.unit_id);
+    const col = latestColByBillId.get(b.id) ?? latestColByUnitId.get(b.unit_id) ?? null;
+    const paidMaint = Number(b.maintenance_paid_paise);
+    const paidElec = Number(b.electricity_paid_paise);
+    const paidAdj = Number(b.adjustment_paid_paise);
+    const totalPaid = paidMaint + paidElec + paidAdj;
+    const totalBilled = Number(b.total_current_paise);
+    const remDue = Math.max(0, totalBilled - totalPaid);
+
+    combinedUnitRecords.push({
+      buildingId: b.building_id,
+      buildingName: b.building?.name ?? buildingNameById.get(b.building_id) ?? "",
+      unitId: b.unit_id,
+      unitNumber: b.unit?.unit_number ?? uInfo?.unit_number ?? "",
+      unitType: String(uInfo?.unit_type ?? "flat"),
+      isVacant: Boolean(uInfo?.is_vacant),
+      tenantName: contacts?.tenantName ?? "",
+      tenantWhatsapp: contacts?.tenantWhatsapp ?? "",
+      ownerName: contacts?.ownerName ?? "",
+      ownerWhatsapp: contacts?.ownerWhatsapp ?? "",
+      billNumber: b.bill_number,
+      billingPeriod: b.billing_period,
+      billStatus: b.status,
+      pastReading: b.past_reading,
+      currentReading: b.current_reading,
+      unitsConsumed: b.units_consumed,
+      maintenanceBilledPaise: Number(b.maintenance_amount_paise),
+      electricityBilledPaise: Number(b.electricity_amount_paise),
+      totalBilledPaise: totalBilled,
+      maintenancePaidPaise: paidMaint,
+      electricityPaidPaise: paidElec,
+      totalPaidPaise: totalPaid,
+      remainingDuePaise: remDue,
+      priorDuePaise: obDueByUnitId.get(b.unit_id) ?? 0,
+      collectionId: col?.id ?? null,
+      receiptNumber: col?.receipt_number ?? "",
+      latestPayDate: col?.collection_date ?? null,
+      paymentMode: col?.payment_mode ?? "",
+      collectorName: col?.collected_by_name ?? "",
+      referenceNumber: col?.reference_number ?? "",
+    });
+  }
+
+  // Include units with no bill in the filtered window so building sheets remain complete
+  for (const u of unitRows) {
+    if (unitsWithBillIds.has(u.id)) continue;
+    const contacts = unitContactMap.get(u.id);
+    const col = latestColByUnitId.get(u.id) ?? null;
+    combinedUnitRecords.push({
+      buildingId: u.building_id,
+      buildingName: buildingNameById.get(u.building_id) ?? "",
+      unitId: u.id,
+      unitNumber: u.unit_number,
+      unitType: String((u as unknown as { unit_type?: string }).unit_type ?? "flat"),
+      isVacant: Boolean(u.is_vacant),
+      tenantName: contacts?.tenantName ?? "",
+      tenantWhatsapp: contacts?.tenantWhatsapp ?? "",
+      ownerName: contacts?.ownerName ?? "",
+      ownerWhatsapp: contacts?.ownerWhatsapp ?? "",
+      billNumber: "",
+      billingPeriod: filters.billPeriod ?? "",
+      billStatus: u.is_vacant ? "vacant" : "no_bill",
+      pastReading: null,
+      currentReading: null,
+      unitsConsumed: null,
+      maintenanceBilledPaise: 0,
+      electricityBilledPaise: 0,
+      totalBilledPaise: 0,
+      maintenancePaidPaise: 0,
+      electricityPaidPaise: 0,
+      totalPaidPaise: col ? Number(col.amount_paise) : 0,
+      remainingDuePaise: 0,
+      priorDuePaise: obDueByUnitId.get(u.id) ?? 0,
+      collectionId: col?.id ?? null,
+      receiptNumber: col?.receipt_number ?? "",
+      latestPayDate: col?.collection_date ?? null,
+      paymentMode: col?.payment_mode ?? "",
+      collectorName: col?.collected_by_name ?? "",
+      referenceNumber: col?.reference_number ?? "",
+    });
+  }
+
+  combinedUnitRecords.sort((a, b) => {
+    const bCmp = a.buildingName.localeCompare(b.buildingName);
+    if (bCmp !== 0) return bCmp;
+    const uCmp = compareUnitNumbers(a.unitNumber, b.unitNumber, a.buildingName);
+    if (uCmp !== 0) return uCmp;
+    return b.billingPeriod.localeCompare(a.billingPeriod);
+  });
+
   return {
     buildings: buildings ?? [],
     cards: {
@@ -578,13 +739,15 @@ export async function fetchDashboardAndReports(
       collectorSummary,
       outstandingDues,
       billsRegister,
+      combinedUnitRecords,
     },
   };
 }
 
 export function buildReportExportPayload(
   reportType: ReportType,
-  data: Awaited<ReturnType<typeof fetchDashboardAndReports>>
+  data: Awaited<ReturnType<typeof fetchDashboardAndReports>>,
+  screenshotUrlMap?: Record<string, string>
 ): ReportExportPayload {
   switch (reportType) {
     case "building_summary":
@@ -611,7 +774,7 @@ export function buildReportExportPayload(
       return {
         sheetName: "Daily Collections",
         title: "Daily Collections Report",
-        subtitle: "Posted collections by payment date",
+        subtitle: "Posted collections by payment date with payment proof screenshot links",
         columns: [
           { key: "collectionDate", header: "Payment Date", type: "date", width: 14 },
           { key: "receiptNumber", header: "Receipt #", type: "text", width: 18 },
@@ -624,8 +787,12 @@ export function buildReportExportPayload(
           { key: "electricityPaidPaise", header: "Elec. Paid (₹)", type: "inr", width: 16, sumTotal: true },
           { key: "otherPaidPaise", header: "Other Paid (₹)", type: "inr", width: 16, sumTotal: true },
           { key: "amountPaise", header: "Total Received (₹)", type: "inr", width: 18, sumTotal: true },
+          { key: "screenshotUrl", header: "Screenshot Link", type: "link", width: 18 },
         ],
-        rows: data.reports.dailyCollections,
+        rows: data.reports.dailyCollections.map((c) => ({
+          ...c,
+          screenshotUrl: screenshotUrlMap?.[c.collectionId] ?? null,
+        })),
       };
     case "collector_summary":
       return {
@@ -716,8 +883,69 @@ export function buildInDepthExportInput(
   data: Awaited<ReturnType<typeof fetchDashboardAndReports>>,
   pendingPayers: PendingPayerItem[],
   filters: ReportFilters,
-  activeReportType: ReportType = "building_summary"
+  activeReportType: ReportType = "building_summary",
+  options?: { screenshotUrlMap?: Record<string, string> }
 ): InDepthWorkbookInput {
+  const screenshotUrlMap = options?.screenshotUrlMap ?? {};
+
+  const combinedColumns: ReportExportPayload["columns"] = [
+    { key: "buildingName", header: "Building", type: "text", width: 22 },
+    { key: "unitNumber", header: "Unit", type: "text", width: 12 },
+    { key: "unitType", header: "Type", type: "text", width: 10 },
+    { key: "isVacant", header: "Vacant?", type: "boolean", width: 9 },
+    { key: "tenantName", header: "Tenant Name", type: "text", width: 18 },
+    { key: "tenantWhatsapp", header: "Tenant Phone", type: "text", width: 15 },
+    { key: "ownerName", header: "Owner Name", type: "text", width: 18 },
+    { key: "ownerWhatsapp", header: "Owner Phone", type: "text", width: 15 },
+    { key: "billNumber", header: "Bill #", type: "text", width: 16 },
+    { key: "billingPeriod", header: "Period", type: "text", width: 11 },
+    { key: "billStatus", header: "Status", type: "text", width: 13 },
+    { key: "pastReading", header: "Previous", type: "integer", width: 11 },
+    { key: "currentReading", header: "Current", type: "integer", width: 11 },
+    { key: "unitsConsumed", header: "Units", type: "integer", width: 9, sumTotal: true },
+    { key: "maintenanceBilledPaise", header: "Maint. Billed (₹)", type: "inr", width: 16, sumTotal: true },
+    { key: "electricityBilledPaise", header: "Elec. Billed (₹)", type: "inr", width: 16, sumTotal: true },
+    { key: "totalBilledPaise", header: "Total Billed (₹)", type: "inr", width: 16, sumTotal: true },
+    { key: "maintenancePaidPaise", header: "Maint. Paid (₹)", type: "inr", width: 16, sumTotal: true },
+    { key: "electricityPaidPaise", header: "Elec. Paid (₹)", type: "inr", width: 16, sumTotal: true },
+    { key: "totalPaidPaise", header: "Total Paid (₹)", type: "inr", width: 16, sumTotal: true },
+    { key: "remainingDuePaise", header: "Remaining Due (₹)", type: "inr", width: 17, sumTotal: true },
+    { key: "priorDuePaise", header: "Prior Due (₹)", type: "inr", width: 15, sumTotal: true },
+    { key: "receiptNumber", header: "Receipt #", type: "text", width: 17 },
+    { key: "latestPayDate", header: "Pay Date", type: "date", width: 13 },
+    { key: "paymentMode", header: "Mode", type: "text", width: 13 },
+    { key: "collectorName", header: "Collector", type: "text", width: 16 },
+    { key: "referenceNumber", header: "Ref / UTR", type: "text", width: 15 },
+    { key: "screenshotUrl", header: "Screenshot Link", type: "link", width: 18 },
+  ];
+
+  const combinedRows = data.reports.combinedUnitRecords.map((r) => ({
+    ...r,
+    screenshotUrl: r.collectionId ? (screenshotUrlMap[r.collectionId] ?? null) : null,
+  }));
+
+  const combinedMasterSheet: ReportExportPayload = {
+    sheetName: "Combined All Buildings",
+    title: "Combined Building-Wise Master Sheet (Bills, Contacts, Readings, Payments & Screenshots)",
+    subtitle: "Ordered per building (GF→UG→FF→SF→TF→4th→5th→Shop for B Square/Square A/London 3; ascending for 54 A Kailasha/Ryhan C)",
+    columns: combinedColumns,
+    rows: combinedRows,
+  };
+
+  // Dedicated per-building Combined worksheets
+  const buildingCombinedSheets: ReportExportPayload[] = [];
+  const buildingNames = Array.from(new Set(combinedRows.map((r) => r.buildingName).filter(Boolean))).sort();
+  for (const bName of buildingNames) {
+    const bRows = combinedRows.filter((r) => r.buildingName === bName);
+    buildingCombinedSheets.push({
+      sheetName: bName.slice(0, 31),
+      title: `${bName} — Complete Combined Ledger`,
+      subtitle: "Unit-by-unit contacts, meter readings, billing, collections, dues & payment screenshot links",
+      columns: combinedColumns,
+      rows: bRows,
+    });
+  }
+
   const pendingSheet: ReportExportPayload = {
     sheetName: "Need to Pay (Contacts)",
     title: "Tenants & Owners Who Need to Pay",
@@ -741,25 +969,30 @@ export function buildInDepthExportInput(
       { key: "totalDuePaise", header: "Total Due (₹)", type: "inr", width: 18, sumTotal: true },
       { key: "hasUnverifiedImported", header: "Unverified Import?", type: "boolean", width: 16 },
     ],
-    rows: pendingPayers.map((p) => ({
-      buildingName: p.buildingName,
-      unitNumber: p.unitNumber,
-      unitType: p.unitType,
-      isVacant: p.isVacant,
-      tenantName: p.tenant?.name ?? "",
-      tenantWhatsapp: p.tenant?.whatsapp ?? "",
-      ownerName: p.owner?.name ?? "",
-      ownerWhatsapp: p.owner?.whatsapp ?? "",
-      recipientRole: p.recipientRole ?? "",
-      unpaidBillsCount: p.unpaidBillsCount,
-      earliestDueDate: p.earliestDueDate,
-      isOverdue: p.isOverdue,
-      maintenanceDuePaise: p.maintenanceDuePaise,
-      electricityDuePaise: p.electricityDuePaise,
-      priorAndAdjPaise: p.priorDuesPaise + p.adjustmentDuePaise,
-      totalDuePaise: p.totalDuePaise,
-      hasUnverifiedImported: p.hasUnverifiedImported,
-    })),
+    rows: pendingPayers
+      .map((p) => ({
+        buildingName: p.buildingName,
+        unitNumber: p.unitNumber,
+        unitType: p.unitType,
+        isVacant: p.isVacant,
+        tenantName: p.tenant?.name ?? "",
+        tenantWhatsapp: p.tenant?.whatsapp ?? "",
+        ownerName: p.owner?.name ?? "",
+        ownerWhatsapp: p.owner?.whatsapp ?? "",
+        recipientRole: p.recipientRole ?? "",
+        unpaidBillsCount: p.unpaidBillsCount,
+        earliestDueDate: p.earliestDueDate,
+        isOverdue: p.isOverdue,
+        maintenanceDuePaise: p.maintenanceDuePaise,
+        electricityDuePaise: p.electricityDuePaise,
+        priorAndAdjPaise: p.priorDuesPaise + p.adjustmentDuePaise,
+        totalDuePaise: p.totalDuePaise,
+        hasUnverifiedImported: p.hasUnverifiedImported,
+      }))
+      .sort((a, b) => {
+        const bCmp = a.buildingName.localeCompare(b.buildingName);
+        return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber, a.buildingName);
+      }),
   };
 
   const allReportTypes: ReportType[] = [
@@ -775,11 +1008,15 @@ export function buildInDepthExportInput(
     ...allReportTypes.filter((t) => t !== activeReportType),
   ];
 
-  const reportSheets = orderedTypes.map((t) => buildReportExportPayload(t, data));
+  const reportSheets = orderedTypes.map((t) =>
+    buildReportExportPayload(t, data, screenshotUrlMap)
+  );
   const sheets: ReportExportPayload[] = [
     reportSheets[0],
+    combinedMasterSheet,
     pendingSheet,
     ...reportSheets.slice(1),
+    ...buildingCombinedSheets,
   ];
 
   const activeFilters: string[] = [];
@@ -801,6 +1038,7 @@ export function buildInDepthExportInput(
     cards: data.cards,
     paymentModeBreakdown: data.charts.paymentModeBreakdown,
     monthlyChart: data.charts.monthlyChart,
+    buildingChart: data.charts.buildingDuesChart,
     sheets,
   };
 }

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
+import {
+  isScreenshotDbConfigured,
+  listScreenshotMetadataByCollectionIds,
+} from "@/lib/db/screenshotDb";
 import { generateInDepthWorkbookXlsx } from "@/lib/excel/reportExporter";
 import { fetchPendingPayers } from "@/lib/services/collectionService";
 import {
@@ -12,7 +16,8 @@ export async function GET(request: Request) {
   const auth = await requireApiAuth();
   if (!auth.ok) return auth.response;
 
-  const { searchParams } = new URL(request.url);
+  const url = new URL(request.url);
+  const { searchParams, origin } = url;
   const reportType = (searchParams.get("reportType") || "building_summary") as ReportType;
   const filters = {
     billPeriod: searchParams.get("billPeriod") || undefined,
@@ -29,7 +34,22 @@ export async function GET(request: Request) {
     fetchPendingPayers(auth.supabase, filters.buildingId),
   ]);
 
-  const input = buildInDepthExportInput(data, pendingPayers, filters, reportType);
+  const screenshotUrlMap: Record<string, string> = {};
+  const collectionIds = data.reports.dailyCollections.map((c) => c.collectionId);
+  if (isScreenshotDbConfigured() && collectionIds.length > 0) {
+    try {
+      const metaMap = await listScreenshotMetadataByCollectionIds(collectionIds);
+      for (const cid of Object.keys(metaMap)) {
+        screenshotUrlMap[cid] = `${origin}/api/collections/${cid}/screenshot`;
+      }
+    } catch {
+      // Do not fail Excel export if screenshot DB is temporarily unavailable
+    }
+  }
+
+  const input = buildInDepthExportInput(data, pendingPayers, filters, reportType, {
+    screenshotUrlMap,
+  });
   const bytes = await generateInDepthWorkbookXlsx(input);
 
   return new NextResponse(Buffer.from(bytes), {

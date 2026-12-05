@@ -1,8 +1,20 @@
 import ExcelJS from "exceljs";
 import { todayIST } from "@/lib/dates";
+import {
+  type BuildingChartPoint,
+  renderBuildingComparisonChartPng,
+  renderModeAndMonthlyChartPng,
+} from "@/lib/excel/chartRenderer";
 import { paiseToRupees } from "@/lib/money";
 
-export type ReportColumnType = "text" | "inr" | "date" | "integer" | "percent" | "boolean";
+export type ReportColumnType =
+  | "text"
+  | "inr"
+  | "date"
+  | "integer"
+  | "percent"
+  | "boolean"
+  | "link";
 
 export interface ReportColumn {
   key: string;
@@ -135,6 +147,11 @@ export function addFormattedReportSheet(
       } else if (col.type === "date") {
         cell.value = toExcelDate(String(val));
         cell.numFmt = "dd-mmm-yyyy";
+      } else if (col.type === "link") {
+        const url = String(val);
+        cell.value = { text: "View Screenshot", hyperlink: url };
+        cell.font = { color: { argb: "FF0F766E" }, underline: true, bold: true };
+        cell.alignment = { horizontal: "center" };
       } else {
         cell.value = String(val);
       }
@@ -212,6 +229,7 @@ export interface InDepthWorkbookInput {
     billedPaise: number;
     collectedPaise: number;
   }>;
+  buildingChart?: BuildingChartPoint[];
   sheets: ReportExportPayload[];
 }
 
@@ -401,6 +419,109 @@ export async function generateInDepthWorkbookXlsx(
     r.getCell(4).numFmt = "0.0%";
     for (let c = 1; c <= 4; c++) r.getCell(c).border = THIN_BORDER;
   });
+
+  // Embed visual charts if buildingChart is provided
+  if (input.buildingChart && input.buildingChart.length > 0) {
+    const bChartBuf = renderBuildingComparisonChartPng(input.buildingChart);
+    const mChartBuf = renderModeAndMonthlyChartPng(
+      input.paymentModeBreakdown,
+      input.monthlyChart
+    );
+
+    const imgBuilding = wb.addImage({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      buffer: bChartBuf as any,
+      extension: "png",
+    });
+    const imgModes = wb.addImage({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      buffer: mChartBuf as any,
+      extension: "png",
+    });
+
+    const bHeight = 92 + Math.max(1, input.buildingChart.length) * 74 + 34;
+    const mHeight = 225 + 72 + Math.max(1, input.monthlyChart.length) * 56 + 24;
+
+    // Place charts beside tables on Executive Summary (F4 onward)
+    exec.addImage(imgBuilding, {
+      tl: { col: 5, row: 3 },
+      ext: { width: 690, height: Math.round((bHeight / 920) * 690) },
+    });
+    exec.addImage(imgModes, {
+      tl: { col: 5, row: 24 },
+      ext: { width: 690, height: Math.round((mHeight / 920) * 690) },
+    });
+
+    // Also add a dedicated Charts & Visuals sheet with chart summary table + embedded visuals
+    const chartsSheet = wb.addWorksheet("Charts & Visuals");
+    chartsSheet.getColumn(1).width = 26;
+    chartsSheet.getColumn(2).width = 18;
+    chartsSheet.getColumn(3).width = 18;
+    chartsSheet.getColumn(4).width = 18;
+    chartsSheet.getColumn(5).width = 14;
+
+    chartsSheet.mergeCells("A1:E1");
+    chartsSheet.getCell("A1").value = "Visual Analytics & Building Performance Charts";
+    chartsSheet.getCell("A1").font = { bold: true, size: 15, color: { argb: "FF0F243E" } };
+    chartsSheet.getRow(1).height = 26;
+
+    const cHdr = chartsSheet.getRow(3);
+    ["Building", "Billed (₹)", "Collected (₹)", "Pending Due (₹)", "Collection %"].forEach(
+      (h, idx) => {
+        const c = cHdr.getCell(idx + 1);
+        c.value = h;
+        c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F243E" } };
+        c.border = THIN_BORDER;
+      }
+    );
+
+    input.buildingChart.forEach((b, idx) => {
+      const rowNum = 4 + idx;
+      const r = chartsSheet.getRow(rowNum);
+      r.getCell(1).value = b.buildingName;
+      r.getCell(1).font = { bold: true };
+      r.getCell(2).value = paiseToRupees(b.totalBilledPaise);
+      r.getCell(2).numFmt = "₹#,##0.00";
+      r.getCell(3).value = paiseToRupees(b.totalCollectedPaise);
+      r.getCell(3).numFmt = "₹#,##0.00";
+      r.getCell(4).value = paiseToRupees(
+        b.confirmedOutstandingPaise + b.unreconciledImportedPaise
+      );
+      r.getCell(4).numFmt = "₹#,##0.00";
+      r.getCell(5).value = { formula: `IFERROR(C${rowNum}/B${rowNum},0)` };
+      r.getCell(5).numFmt = "0.0%";
+      for (let c = 1; c <= 5; c++) r.getCell(c).border = THIN_BORDER;
+    });
+
+    const cTotRowNum = 4 + input.buildingChart.length;
+    const cTot = chartsSheet.getRow(cTotRowNum);
+    cTot.getCell(1).value = "TOTAL";
+    cTot.getCell(1).font = { bold: true };
+    ["B", "C", "D"].forEach((letter, idx) => {
+      const cell = cTot.getCell(idx + 2);
+      cell.value = { formula: `SUM(${letter}4:${letter}${cTotRowNum - 1})` };
+      cell.numFmt = "₹#,##0.00";
+      cell.font = { bold: true };
+    });
+    cTot.getCell(5).value = { formula: `IFERROR(C${cTotRowNum}/B${cTotRowNum},0)` };
+    cTot.getCell(5).numFmt = "0.0%";
+    cTot.getCell(5).font = { bold: true };
+    for (let c = 1; c <= 5; c++) {
+      cTot.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
+      cTot.getCell(c).border = THIN_BORDER;
+    }
+
+    const imgStartRow = cTotRowNum + 2;
+    chartsSheet.addImage(imgBuilding, {
+      tl: { col: 0, row: imgStartRow },
+      ext: { width: 820, height: Math.round((bHeight / 920) * 820) },
+    });
+    chartsSheet.addImage(imgModes, {
+      tl: { col: 0, row: imgStartRow + 24 },
+      ext: { width: 820, height: Math.round((mHeight / 920) * 820) },
+    });
+  }
 
   // Add all detailed report sheets
   for (const sheet of input.sheets) {

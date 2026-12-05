@@ -318,7 +318,7 @@ export function DashboardClient({
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              Export .xlsx (8 Sheets)
+              Export Full Report .xlsx
             </a>
           </>
         }
