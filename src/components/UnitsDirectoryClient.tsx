@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Building2, Plus, Search } from "lucide-react";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { formatINR } from "@/lib/money";
+import { compareUnitNumbers } from "@/lib/units/unitOrder";
 
 interface UnitListItem {
   id: string;
@@ -70,18 +71,23 @@ export function UnitsDirectoryClient({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return units.filter((u) => {
-      if (buildingFilter !== "all" && u.building_id !== buildingFilter) return false;
-      if (!q) return true;
-      const occMatch = (u.occupancies ?? []).some((o) =>
-        o.contact?.full_name.toLowerCase().includes(q)
-      );
-      return (
-        u.unit_number.toLowerCase().includes(q) ||
-        u.building.name.toLowerCase().includes(q) ||
-        occMatch
-      );
-    });
+    return units
+      .filter((u) => {
+        if (buildingFilter !== "all" && u.building_id !== buildingFilter) return false;
+        if (!q) return true;
+        const occMatch = (u.occupancies ?? []).some((o) =>
+          o.contact?.full_name.toLowerCase().includes(q)
+        );
+        return (
+          u.unit_number.toLowerCase().includes(q) ||
+          u.building.name.toLowerCase().includes(q) ||
+          occMatch
+        );
+      })
+      .sort((a, b) => {
+        const bCmp = a.building.name.localeCompare(b.building.name);
+        return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unit_number, b.unit_number);
+      });
   }, [units, buildingFilter, search]);
 
   async function handleCreateUnit(e: React.FormEvent) {

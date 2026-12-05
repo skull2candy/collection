@@ -32,6 +32,7 @@ import { formatINR, rupeesToPaise } from "@/lib/money";
 import type { ReceiptPdfInput } from "@/lib/pdf/generators";
 import type { PendingPayerItem } from "@/lib/services/collectionService";
 import { buildRegularWhatsAppChatUrl, formatDisplayPhone } from "@/lib/whatsapp";
+import { compareUnitNumbers } from "@/lib/units/unitOrder";
 import type { PaymentMode, UserRole } from "@/types/domain";
 
 interface BuildingOption {
@@ -190,7 +191,10 @@ export function CollectorClient({
     ? buildingId
     : (buildings[0]?.id ?? "");
   const buildingUnits = useMemo(
-    () => units.filter((u) => u.building_id === activeBuildingId),
+    () =>
+      units
+        .filter((u) => u.building_id === activeBuildingId)
+        .sort((a, b) => compareUnitNumbers(a.unit_number, b.unit_number)),
     [units, activeBuildingId]
   );
   const [unitId, setUnitId] = usePersistedState(

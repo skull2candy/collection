@@ -1,6 +1,7 @@
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
 import type { BillPdfInput, ReceiptPdfInput } from "@/lib/pdf/generators";
+import { compareUnitNumbers } from "@/lib/units/unitOrder";
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -535,7 +536,7 @@ export interface BuildingCollectedPngInput {
   rows: BuildingCollectedPngRow[];
 }
 
-function groupByBuilding<T extends { buildingId: string; buildingName: string }>(
+function groupByBuilding<T extends { buildingId: string; buildingName: string; unitNumber: string }>(
   rows: T[]
 ): Array<{ buildingId: string; buildingName: string; items: T[] }> {
   const map = new Map<string, { buildingId: string; buildingName: string; items: T[] }>();
@@ -552,9 +553,13 @@ function groupByBuilding<T extends { buildingId: string; buildingName: string }>
     }
     group.items.push(row);
   }
-  return Array.from(map.values()).sort((a, b) =>
+  const groups = Array.from(map.values()).sort((a, b) =>
     a.buildingName.localeCompare(b.buildingName)
   );
+  for (const g of groups) {
+    g.items.sort((a, b) => compareUnitNumbers(a.unitNumber, b.unitNumber));
+  }
+  return groups;
 }
 
 function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {

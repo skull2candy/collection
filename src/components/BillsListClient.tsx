@@ -8,6 +8,7 @@ import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { renderBillPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
 import { formatINR } from "@/lib/money";
 import type { BillPdfInput } from "@/lib/pdf/generators";
+import { compareUnitNumbers } from "@/lib/units/unitOrder";
 import { formatDisplayPhone } from "@/lib/whatsapp";
 
 export interface GeneratedBillListItem {
@@ -77,29 +78,37 @@ export function BillsListClient({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return bills.filter((b) => {
-      if (buildingFilter !== "all" && b.building_id !== buildingFilter) return false;
-      if (periodFilter && b.billing_period !== periodFilter) return false;
-      if (statusFilter === "active" && b.status === "void") return false;
-      if (
-        statusFilter !== "all" &&
-        statusFilter !== "active" &&
-        b.status !== statusFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      const occs = b.unit?.occupancies ?? [];
-      const contactMatch = occs.some((o) =>
-        o.contact?.full_name.toLowerCase().includes(q)
-      );
-      return (
-        b.bill_number.toLowerCase().includes(q) ||
-        (b.unit?.unit_number.toLowerCase().includes(q) ?? false) ||
-        (b.building?.name.toLowerCase().includes(q) ?? false) ||
-        contactMatch
-      );
-    });
+    return bills
+      .filter((b) => {
+        if (buildingFilter !== "all" && b.building_id !== buildingFilter) return false;
+        if (periodFilter && b.billing_period !== periodFilter) return false;
+        if (statusFilter === "active" && b.status === "void") return false;
+        if (
+          statusFilter !== "all" &&
+          statusFilter !== "active" &&
+          b.status !== statusFilter
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        const occs = b.unit?.occupancies ?? [];
+        const contactMatch = occs.some((o) =>
+          o.contact?.full_name.toLowerCase().includes(q)
+        );
+        return (
+          b.bill_number.toLowerCase().includes(q) ||
+          (b.unit?.unit_number.toLowerCase().includes(q) ?? false) ||
+          (b.building?.name.toLowerCase().includes(q) ?? false) ||
+          contactMatch
+        );
+      })
+      .sort((a, b) => {
+        const pCmp = b.billing_period.localeCompare(a.billing_period);
+        if (pCmp !== 0) return pCmp;
+        const bCmp = (a.building?.name ?? "").localeCompare(b.building?.name ?? "");
+        if (bCmp !== 0) return bCmp;
+        return compareUnitNumbers(a.unit?.unit_number ?? "", b.unit?.unit_number ?? "");
+      });
   }, [bills, buildingFilter, periodFilter, statusFilter, search]);
 
   const totals = useMemo(() => {

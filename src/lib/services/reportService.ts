@@ -5,6 +5,7 @@ import type {
   ReportExportPayload,
 } from "@/lib/excel/reportExporter";
 import type { PendingPayerItem } from "@/lib/services/collectionService";
+import { compareUnitNumbers } from "@/lib/units/unitOrder";
 
 export type ReportType =
   | "building_summary"
@@ -423,7 +424,11 @@ export async function fetchDashboardAndReports(
         unitsConsumed: b.units_consumed,
       };
     })
-    .filter((r) => r.totalDuePaise > 0);
+    .filter((r) => r.totalDuePaise > 0)
+    .sort((a, b) => {
+      const bCmp = a.buildingName.localeCompare(b.buildingName);
+      return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber);
+    });
 
   const billsRegister = billRows.map((b) => {
     const paidPaise =
@@ -453,6 +458,11 @@ export async function fetchDashboardAndReports(
       paidPaise,
       remainingPaise,
     };
+  }).sort((a, b) => {
+    const pCmp = b.billingPeriod.localeCompare(a.billingPeriod);
+    if (pCmp !== 0) return pCmp;
+    const bCmp = a.buildingName.localeCompare(b.buildingName);
+    return bCmp !== 0 ? bCmp : compareUnitNumbers(a.unitNumber, b.unitNumber);
   });
 
   const topOverdueUnits = [...outstandingDues]

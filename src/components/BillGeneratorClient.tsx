@@ -7,6 +7,7 @@ import { currentPeriodIST } from "@/lib/dates";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import { computeBillDraft, type ElectricitySlabTier } from "@/lib/services/billingService";
+import { compareUnitNumbers } from "@/lib/units/unitOrder";
 import type { BillingMode } from "@/types/domain";
 
 interface UnitRecord {
@@ -100,7 +101,10 @@ export function BillGeneratorClient({
     : (buildings[0]?.id ?? "");
 
   const buildingUnits = useMemo(
-    () => units.filter((u) => u.building_id === activeBuildingId),
+    () =>
+      units
+        .filter((u) => u.building_id === activeBuildingId)
+        .sort((a, b) => compareUnitNumbers(a.unit_number, b.unit_number)),
     [units, activeBuildingId]
   );
 
