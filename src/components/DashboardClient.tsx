@@ -18,7 +18,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { PageHeader, SectionCard, StatCard, StatusBadge } from "@/components/ui";
-import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
+import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
+import {
+  downloadPngBlob,
+  renderBuildingCollectedPngBlob,
+  renderBuildingPendingPngBlob,
+} from "@/lib/image/pngGenerator";
 import { formatINR } from "@/lib/money";
 import type { ReportType } from "@/lib/services/reportService";
 
@@ -131,6 +136,55 @@ export function DashboardClient({
   const [collectorName, setCollectorName] = useState("");
   const [paymentMode, setPaymentMode] = useState("");
   const [loading, setLoading] = useState(false);
+  const [exportingPng, setExportingPng] = useState<"pending" | "collected" | null>(null);
+
+  async function handleExportDashboardPng(kind: "pending" | "collected") {
+    setExportingPng(kind);
+    try {
+      const scopeLabel = buildingId
+        ? data.buildings.find((b) => b.id === buildingId)?.name ?? "Selected Building"
+        : "All Buildings";
+      const slug = scopeLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      if (kind === "pending") {
+        const blob = await renderBuildingPendingPngBlob({
+          scopeLabel,
+          generatedDateLabel: formatDateIST(todayIST()),
+          rows: data.reports.outstandingDues.map((r) => ({
+            buildingId: r.buildingId || r.buildingName,
+            buildingName: r.buildingName,
+            unitNumber: r.unitNumber,
+            payerLabel: r.tenantName || r.ownerName || "Resident / Owner",
+            maintenanceDuePaise: Number(r.maintenanceDuePaise ?? 0),
+            electricityDuePaise: Number(r.electricityDuePaise ?? 0),
+            priorDuePaise: 0,
+            totalDuePaise: Number(r.totalDuePaise ?? 0),
+          })),
+        });
+        downloadPngBlob(blob, `pending-payments-${slug}-${todayIST()}.png`);
+      } else {
+        const blob = await renderBuildingCollectedPngBlob({
+          scopeLabel,
+          generatedDateLabel: formatDateIST(todayIST()),
+          rows: data.reports.dailyCollections.map((r) => ({
+            buildingId: r.buildingId || r.buildingName,
+            buildingName: r.buildingName,
+            unitNumber: r.unitNumber,
+            receiptNumber: r.receiptNumber,
+            collectionDate: r.collectionDate,
+            paymentMode: r.paymentMode,
+            collectorName: r.collectorName,
+            maintenancePaidPaise: Number(r.maintenancePaidPaise ?? 0),
+            electricityPaidPaise: Number(r.electricityPaidPaise ?? 0),
+            otherPaidPaise: 0,
+            totalPaidPaise: Number(r.amountPaise ?? 0),
+          })),
+        });
+        downloadPngBlob(blob, `collected-payments-${slug}-${todayIST()}.png`);
+      }
+    } finally {
+      setExportingPng(null);
+    }
+  }
 
   const hasFilters = Boolean(
     billPeriod || buildingId || fromDate || toDate || collectorName.trim() || paymentMode
@@ -229,6 +283,24 @@ export function DashboardClient({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
+            </button>
+            <button
+              type="button"
+              disabled={exportingPng !== null}
+              onClick={() => handleExportDashboardPng("pending")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {exportingPng === "pending" ? "Rendering..." : "Pending PNG"}
+            </button>
+            <button
+              type="button"
+              disabled={exportingPng !== null}
+              onClick={() => handleExportDashboardPng("collected")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {exportingPng === "collected" ? "Rendering..." : "Collected PNG"}
             </button>
             <a
               href={exportUrl}

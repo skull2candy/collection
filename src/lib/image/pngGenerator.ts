@@ -477,6 +477,568 @@ export async function renderReceiptPngBlob(input: ReceiptPdfInput): Promise<Blob
   return canvasToPngBlob(canvas);
 }
 
+export interface BuildingPendingPngRow {
+  buildingId: string;
+  buildingName: string;
+  unitNumber: string;
+  payerLabel: string;
+  isOverdue?: boolean;
+  isVacant?: boolean;
+  maintenanceDuePaise: number;
+  electricityDuePaise: number;
+  priorDuePaise: number;
+  totalDuePaise: number;
+}
+
+export interface BuildingPendingPngInput {
+  scopeLabel: string;
+  generatedDateLabel: string;
+  rows: BuildingPendingPngRow[];
+}
+
+export interface BuildingCollectedPngRow {
+  buildingId: string;
+  buildingName: string;
+  unitNumber: string;
+  receiptNumber: string;
+  collectionDate: string;
+  paymentMode: string;
+  collectorName: string;
+  referenceNumber?: string | null;
+  maintenancePaidPaise: number;
+  electricityPaidPaise: number;
+  otherPaidPaise: number;
+  totalPaidPaise: number;
+}
+
+export interface BuildingCollectedPngInput {
+  scopeLabel: string;
+  generatedDateLabel: string;
+  rows: BuildingCollectedPngRow[];
+}
+
+function groupByBuilding<T extends { buildingId: string; buildingName: string }>(
+  rows: T[]
+): Array<{ buildingId: string; buildingName: string; items: T[] }> {
+  const map = new Map<string, { buildingId: string; buildingName: string; items: T[] }>();
+  for (const row of rows) {
+    const key = row.buildingId || row.buildingName;
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        buildingId: row.buildingId,
+        buildingName: row.buildingName || "Building",
+        items: [],
+      };
+      map.set(key, group);
+    }
+    group.items.push(row);
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    a.buildingName.localeCompare(b.buildingName)
+  );
+}
+
+function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let truncated = text;
+  while (truncated.length > 1 && ctx.measureText(`${truncated}…`).width > maxWidth) {
+    truncated = truncated.slice(0, -1);
+  }
+  return `${truncated}…`;
+}
+
+export async function renderBuildingPendingPngBlob(
+  input: BuildingPendingPngInput
+): Promise<Blob> {
+  const width = 1200;
+  const margin = 48;
+  const contentW = width - margin * 2;
+  const groups = groupByBuilding(input.rows);
+
+  const totalMaint = input.rows.reduce((s, r) => s + r.maintenanceDuePaise, 0);
+  const totalElec = input.rows.reduce((s, r) => s + r.electricityDuePaise, 0);
+  const totalPrior = input.rows.reduce((s, r) => s + r.priorDuePaise, 0);
+  const totalDue = input.rows.reduce((s, r) => s + r.totalDuePaise, 0);
+
+  const rowHeight = 52;
+  const groupHeaderHeight = 54;
+  const groupTableHeaderHeight = 42;
+  const groupFooterHeight = 48;
+  const groupGap = 24;
+
+  const groupsTotalHeight =
+    groups.length === 0
+      ? 160
+      : groups.reduce(
+          (h, g) =>
+            h +
+            groupHeaderHeight +
+            groupTableHeaderHeight +
+            g.items.length * rowHeight +
+            groupFooterHeight +
+            groupGap,
+          0
+        );
+
+  const height = 380 + groupsTotalHeight + 70;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context unavailable");
+
+  // Background
+  ctx.fillStyle = "#F8FAFC";
+  ctx.fillRect(0, 0, width, height);
+
+  // Header Banner
+  drawRoundedRect(ctx, margin, 40, contentW, 136, 20, "#0F243E");
+  ctx.fillStyle = "#5EEAD4";
+  ctx.font = `700 18px ${FONT_FAMILY}`;
+  ctx.fillText("BUILDING BILLING & COLLECTIONS • OUTSTANDING REPORT", margin + 28, 80);
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `800 32px ${FONT_FAMILY}`;
+  ctx.fillText("BUILDING-WISE PENDING PAYMENTS", margin + 28, 128);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#E2E8F0";
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText(truncateText(ctx, input.scopeLabel, 360), width - margin - 28, 86);
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = `500 18px ${FONT_FAMILY}`;
+  ctx.fillText(`As of ${input.generatedDateLabel}`, width - margin - 28, 124);
+  ctx.textAlign = "left";
+
+  // 3 Summary Stat Cards
+  const cardGap = 18;
+  const cardW = (contentW - cardGap * 2) / 3;
+  const cardY = 198;
+  const cardH = 110;
+
+  drawRoundedRect(ctx, margin, cardY, cardW, cardH, 16, "#FFFFFF", "#CBD5E1", 1.5);
+  ctx.fillStyle = "#64748B";
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  ctx.fillText("PENDING UNITS", margin + 22, cardY + 34);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = `800 32px ${FONT_FAMILY}`;
+  ctx.fillText(`${input.rows.length} Units`, margin + 22, cardY + 78);
+  ctx.fillStyle = "#475569";
+  ctx.font = `500 16px ${FONT_FAMILY}`;
+  ctx.fillText(`Across ${groups.length} building${groups.length === 1 ? "" : "s"}`, margin + 22, cardY + 100);
+
+  const c2X = margin + cardW + cardGap;
+  drawRoundedRect(ctx, c2X, cardY, cardW, cardH, 16, "#FFFFFF", "#CBD5E1", 1.5);
+  ctx.fillStyle = "#64748B";
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  ctx.fillText("CHARGE BREAKDOWN", c2X + 22, cardY + 34);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText(`Maint: ${formatINR(totalMaint)}`, c2X + 22, cardY + 68);
+  ctx.fillStyle = "#0F766E";
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText(
+    totalPrior > 0
+      ? `Elec: ${formatINR(totalElec)} • Prior: ${formatINR(totalPrior)}`
+      : `Elec: ${formatINR(totalElec)}`,
+    c2X + 22,
+    cardY + 96
+  );
+
+  const c3X = margin + (cardW + cardGap) * 2;
+  drawRoundedRect(ctx, c3X, cardY, cardW, cardH, 16, "#FFF1F2", "#FECDD3", 2);
+  ctx.fillStyle = "#9F1239";
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  ctx.fillText("TOTAL PENDING DUE", c3X + 22, cardY + 34);
+  ctx.fillStyle = "#BE123C";
+  ctx.font = `800 32px ${FONT_FAMILY}`;
+  ctx.fillText(formatINR(totalDue), c3X + 22, cardY + 80);
+
+  let y = 336;
+
+  if (groups.length === 0) {
+    drawRoundedRect(ctx, margin, y, contentW, 120, 16, "#FFFFFF", "#CBD5E1", 1.5);
+    ctx.fillStyle = "#047857";
+    ctx.font = `700 24px ${FONT_FAMILY}`;
+    ctx.textAlign = "center";
+    ctx.fillText("All units are settled — no pending payments!", width / 2, y + 68);
+    ctx.textAlign = "left";
+  } else {
+    const colUnitX = margin + 20;
+    const colPayerX = margin + 175;
+    const colMaintX = width - margin - 410;
+    const colElecX = width - margin - 280;
+    const colPriorX = width - margin - 155;
+    const colTotalX = width - margin - 20;
+
+    for (const group of groups) {
+      const boxH =
+        groupHeaderHeight +
+        groupTableHeaderHeight +
+        group.items.length * rowHeight +
+        groupFooterHeight;
+
+      drawRoundedRect(ctx, margin, y, contentW, boxH, 16, "#FFFFFF", "#CBD5E1", 1.5);
+
+      // Building Header
+      drawRoundedRect(ctx, margin + 1, y + 1, contentW - 2, groupHeaderHeight, 14, "#0F243E");
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `800 22px ${FONT_FAMILY}`;
+      ctx.fillText(group.buildingName, margin + 20, y + 35);
+
+      const gTotal = group.items.reduce((s, r) => s + r.totalDuePaise, 0);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#5EEAD4";
+      ctx.font = `700 20px ${FONT_FAMILY}`;
+      ctx.fillText(
+        `${group.items.length} unit${group.items.length === 1 ? "" : "s"} • Due ${formatINR(gTotal)}`,
+        width - margin - 20,
+        y + 35
+      );
+      ctx.textAlign = "left";
+
+      let curY = y + groupHeaderHeight;
+
+      // Table Header
+      ctx.fillStyle = "#F1F5F9";
+      ctx.fillRect(margin + 1, curY, contentW - 2, groupTableHeaderHeight);
+      ctx.fillStyle = "#475569";
+      ctx.font = `700 15px ${FONT_FAMILY}`;
+      ctx.fillText("UNIT", colUnitX, curY + 27);
+      ctx.fillText("TENANT / OWNER", colPayerX, curY + 27);
+      ctx.textAlign = "right";
+      ctx.fillText("MAINT", colMaintX, curY + 27);
+      ctx.fillText("ELEC", colElecX, curY + 27);
+      ctx.fillText("PRIOR", colPriorX, curY + 27);
+      ctx.fillText("TOTAL DUE", colTotalX, curY + 27);
+      ctx.textAlign = "left";
+      curY += groupTableHeaderHeight;
+
+      group.items.forEach((row, idx) => {
+        if (idx % 2 === 1) {
+          ctx.fillStyle = "#F8FAFC";
+          ctx.fillRect(margin + 1, curY, contentW - 2, rowHeight);
+        }
+
+        ctx.fillStyle = "#0F172A";
+        ctx.font = `700 18px ${FONT_FAMILY}`;
+        const unitLabel = `${row.unitNumber}${row.isOverdue ? " !" : ""}`;
+        ctx.fillText(truncateText(ctx, unitLabel, 140), colUnitX, curY + 32);
+
+        ctx.fillStyle = row.isOverdue ? "#BE123C" : "#334155";
+        ctx.font = `500 17px ${FONT_FAMILY}`;
+        ctx.fillText(truncateText(ctx, row.payerLabel || "Resident / Owner", 360), colPayerX, curY + 32);
+
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#334155";
+        ctx.font = `500 17px ${FONT_FAMILY}`;
+        ctx.fillText(formatINR(row.maintenanceDuePaise), colMaintX, curY + 32);
+        ctx.fillText(formatINR(row.electricityDuePaise), colElecX, curY + 32);
+        ctx.fillStyle = row.priorDuePaise > 0 ? "#B45309" : "#94A3B8";
+        ctx.fillText(row.priorDuePaise > 0 ? formatINR(row.priorDuePaise) : "—", colPriorX, curY + 32);
+        ctx.fillStyle = "#0F172A";
+        ctx.font = `800 18px ${FONT_FAMILY}`;
+        ctx.fillText(formatINR(row.totalDuePaise), colTotalX, curY + 32);
+        ctx.textAlign = "left";
+
+        curY += rowHeight;
+        ctx.strokeStyle = "#E2E8F0";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(margin + 12, curY);
+        ctx.lineTo(width - margin - 12, curY);
+        ctx.stroke();
+      });
+
+      // Building Subtotal Footer
+      const gMaint = group.items.reduce((s, r) => s + r.maintenanceDuePaise, 0);
+      const gElec = group.items.reduce((s, r) => s + r.electricityDuePaise, 0);
+      const gPrior = group.items.reduce((s, r) => s + r.priorDuePaise, 0);
+
+      ctx.fillStyle = "#F0FDFA";
+      ctx.fillRect(margin + 1, curY, contentW - 2, groupFooterHeight - 2);
+      ctx.fillStyle = "#0F766E";
+      ctx.font = `800 17px ${FONT_FAMILY}`;
+      ctx.fillText(`${group.buildingName} Subtotal`, colUnitX, curY + 30);
+
+      ctx.textAlign = "right";
+      ctx.fillText(formatINR(gMaint), colMaintX, curY + 30);
+      ctx.fillText(formatINR(gElec), colElecX, curY + 30);
+      ctx.fillText(gPrior > 0 ? formatINR(gPrior) : "—", colPriorX, curY + 30);
+      ctx.fillStyle = "#BE123C";
+      ctx.font = `800 19px ${FONT_FAMILY}`;
+      ctx.fillText(formatINR(gTotal), colTotalX, curY + 30);
+      ctx.textAlign = "left";
+
+      y += boxH + groupGap;
+    }
+  }
+
+  ctx.fillStyle = "#64748B";
+  ctx.font = `500 16px ${FONT_FAMILY}`;
+  ctx.fillText(
+    "Building Billing & Collections • Pending Payments Summary (INR / Asia/Kolkata)",
+    margin,
+    height - 26
+  );
+
+  return canvasToPngBlob(canvas);
+}
+
+export async function renderBuildingCollectedPngBlob(
+  input: BuildingCollectedPngInput
+): Promise<Blob> {
+  const width = 1200;
+  const margin = 48;
+  const contentW = width - margin * 2;
+  const groups = groupByBuilding(input.rows);
+
+  const totalMaint = input.rows.reduce((s, r) => s + r.maintenancePaidPaise, 0);
+  const totalElec = input.rows.reduce((s, r) => s + r.electricityPaidPaise, 0);
+  const totalOther = input.rows.reduce((s, r) => s + r.otherPaidPaise, 0);
+  const totalCollected = input.rows.reduce((s, r) => s + r.totalPaidPaise, 0);
+
+  const rowHeight = 52;
+  const groupHeaderHeight = 54;
+  const groupTableHeaderHeight = 42;
+  const groupFooterHeight = 48;
+  const groupGap = 24;
+
+  const groupsTotalHeight =
+    groups.length === 0
+      ? 160
+      : groups.reduce(
+          (h, g) =>
+            h +
+            groupHeaderHeight +
+            groupTableHeaderHeight +
+            g.items.length * rowHeight +
+            groupFooterHeight +
+            groupGap,
+          0
+        );
+
+  const height = 380 + groupsTotalHeight + 70;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context unavailable");
+
+  // Background
+  ctx.fillStyle = "#F8FAFC";
+  ctx.fillRect(0, 0, width, height);
+
+  // Header Banner
+  drawRoundedRect(ctx, margin, 40, contentW, 136, 20, "#064E3B");
+  ctx.fillStyle = "#A7F3D0";
+  ctx.font = `700 18px ${FONT_FAMILY}`;
+  ctx.fillText("BUILDING BILLING & COLLECTIONS • RECEIPT LEDGER", margin + 28, 80);
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `800 32px ${FONT_FAMILY}`;
+  ctx.fillText("BUILDING-WISE COLLECTED PAYMENTS", margin + 28, 128);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#ECFDF5";
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText(truncateText(ctx, input.scopeLabel, 360), width - margin - 28, 86);
+  ctx.fillStyle = "#6EE7B7";
+  ctx.font = `500 18px ${FONT_FAMILY}`;
+  ctx.fillText(`Generated ${input.generatedDateLabel}`, width - margin - 28, 124);
+  ctx.textAlign = "left";
+
+  // 3 Summary Cards
+  const cardGap = 18;
+  const cardW = (contentW - cardGap * 2) / 3;
+  const cardY = 198;
+  const cardH = 110;
+
+  drawRoundedRect(ctx, margin, cardY, cardW, cardH, 16, "#FFFFFF", "#CBD5E1", 1.5);
+  ctx.fillStyle = "#64748B";
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  ctx.fillText("POSTED RECEIPTS", margin + 22, cardY + 34);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = `800 32px ${FONT_FAMILY}`;
+  ctx.fillText(`${input.rows.length} Receipts`, margin + 22, cardY + 78);
+  ctx.fillStyle = "#475569";
+  ctx.font = `500 16px ${FONT_FAMILY}`;
+  ctx.fillText(`Across ${groups.length} building${groups.length === 1 ? "" : "s"}`, margin + 22, cardY + 100);
+
+  const c2X = margin + cardW + cardGap;
+  drawRoundedRect(ctx, c2X, cardY, cardW, cardH, 16, "#FFFFFF", "#CBD5E1", 1.5);
+  ctx.fillStyle = "#64748B";
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  ctx.fillText("HEAD BREAKDOWN", c2X + 22, cardY + 34);
+  ctx.fillStyle = "#0F172A";
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText(`Maint: ${formatINR(totalMaint)}`, c2X + 22, cardY + 68);
+  ctx.fillStyle = "#047857";
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText(
+    totalOther > 0
+      ? `Elec: ${formatINR(totalElec)} • Other: ${formatINR(totalOther)}`
+      : `Elec: ${formatINR(totalElec)}`,
+    c2X + 22,
+    cardY + 96
+  );
+
+  const c3X = margin + (cardW + cardGap) * 2;
+  drawRoundedRect(ctx, c3X, cardY, cardW, cardH, 16, "#ECFDF5", "#A7F3D0", 2);
+  ctx.fillStyle = "#065F46";
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  ctx.fillText("TOTAL COLLECTED", c3X + 22, cardY + 34);
+  ctx.fillStyle = "#047857";
+  ctx.font = `800 32px ${FONT_FAMILY}`;
+  ctx.fillText(formatINR(totalCollected), c3X + 22, cardY + 80);
+
+  let y = 336;
+
+  if (groups.length === 0) {
+    drawRoundedRect(ctx, margin, y, contentW, 120, 16, "#FFFFFF", "#CBD5E1", 1.5);
+    ctx.fillStyle = "#64748B";
+    ctx.font = `700 24px ${FONT_FAMILY}`;
+    ctx.textAlign = "center";
+    ctx.fillText("No collected receipts found for the selected filter.", width / 2, y + 68);
+    ctx.textAlign = "left";
+  } else {
+    const colReceiptX = margin + 20;
+    const colUnitX = margin + 265;
+    const colModeX = margin + 390;
+    const colMaintX = width - margin - 300;
+    const colElecX = width - margin - 165;
+    const colTotalX = width - margin - 20;
+
+    for (const group of groups) {
+      const boxH =
+        groupHeaderHeight +
+        groupTableHeaderHeight +
+        group.items.length * rowHeight +
+        groupFooterHeight;
+
+      drawRoundedRect(ctx, margin, y, contentW, boxH, 16, "#FFFFFF", "#CBD5E1", 1.5);
+
+      // Building Header
+      drawRoundedRect(ctx, margin + 1, y + 1, contentW - 2, groupHeaderHeight, 14, "#064E3B");
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `800 22px ${FONT_FAMILY}`;
+      ctx.fillText(group.buildingName, margin + 20, y + 35);
+
+      const gTotal = group.items.reduce((s, r) => s + r.totalPaidPaise, 0);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#A7F3D0";
+      ctx.font = `700 20px ${FONT_FAMILY}`;
+      ctx.fillText(
+        `${group.items.length} receipt${group.items.length === 1 ? "" : "s"} • ${formatINR(gTotal)}`,
+        width - margin - 20,
+        y + 35
+      );
+      ctx.textAlign = "left";
+
+      let curY = y + groupHeaderHeight;
+
+      // Table Header
+      ctx.fillStyle = "#F1F5F9";
+      ctx.fillRect(margin + 1, curY, contentW - 2, groupTableHeaderHeight);
+      ctx.fillStyle = "#475569";
+      ctx.font = `700 15px ${FONT_FAMILY}`;
+      ctx.fillText("RECEIPT & DATE", colReceiptX, curY + 27);
+      ctx.fillText("UNIT", colUnitX, curY + 27);
+      ctx.fillText("MODE & COLLECTOR", colModeX, curY + 27);
+      ctx.textAlign = "right";
+      ctx.fillText("MAINT", colMaintX, curY + 27);
+      ctx.fillText("ELEC", colElecX, curY + 27);
+      ctx.fillText("TOTAL PAID", colTotalX, curY + 27);
+      ctx.textAlign = "left";
+      curY += groupTableHeaderHeight;
+
+      group.items.forEach((row, idx) => {
+        if (idx % 2 === 1) {
+          ctx.fillStyle = "#F8FAFC";
+          ctx.fillRect(margin + 1, curY, contentW - 2, rowHeight);
+        }
+
+        ctx.fillStyle = "#0F172A";
+        ctx.font = `700 16px ${FONT_FAMILY}`;
+        ctx.fillText(
+          truncateText(ctx, `${row.receiptNumber} • ${formatDateIST(row.collectionDate)}`, 230),
+          colReceiptX,
+          curY + 32
+        );
+
+        ctx.fillStyle = "#0F172A";
+        ctx.font = `700 17px ${FONT_FAMILY}`;
+        ctx.fillText(truncateText(ctx, row.unitNumber, 110), colUnitX, curY + 32);
+
+        ctx.fillStyle = "#334155";
+        ctx.font = `500 16px ${FONT_FAMILY}`;
+        const modeText = `${row.paymentMode.replace(/_/g, " ").toUpperCase()} • ${row.collectorName}${
+          row.referenceNumber ? ` (${row.referenceNumber})` : ""
+        }`;
+        ctx.fillText(truncateText(ctx, modeText, 300), colModeX, curY + 32);
+
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#334155";
+        ctx.font = `500 17px ${FONT_FAMILY}`;
+        ctx.fillText(formatINR(row.maintenancePaidPaise), colMaintX, curY + 32);
+        ctx.fillText(formatINR(row.electricityPaidPaise), colElecX, curY + 32);
+        ctx.fillStyle = "#047857";
+        ctx.font = `800 18px ${FONT_FAMILY}`;
+        ctx.fillText(formatINR(row.totalPaidPaise), colTotalX, curY + 32);
+        ctx.textAlign = "left";
+
+        curY += rowHeight;
+        ctx.strokeStyle = "#E2E8F0";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(margin + 12, curY);
+        ctx.lineTo(width - margin - 12, curY);
+        ctx.stroke();
+      });
+
+      // Building Subtotal Footer
+      const gMaint = group.items.reduce((s, r) => s + r.maintenancePaidPaise, 0);
+      const gElec = group.items.reduce((s, r) => s + r.electricityPaidPaise, 0);
+
+      ctx.fillStyle = "#ECFDF5";
+      ctx.fillRect(margin + 1, curY, contentW - 2, groupFooterHeight - 2);
+      ctx.fillStyle = "#065F46";
+      ctx.font = `800 17px ${FONT_FAMILY}`;
+      ctx.fillText(`${group.buildingName} Subtotal`, colReceiptX, curY + 30);
+
+      ctx.textAlign = "right";
+      ctx.fillText(formatINR(gMaint), colMaintX, curY + 30);
+      ctx.fillText(formatINR(gElec), colElecX, curY + 30);
+      ctx.fillStyle = "#047857";
+      ctx.font = `800 19px ${FONT_FAMILY}`;
+      ctx.fillText(formatINR(gTotal), colTotalX, curY + 30);
+      ctx.textAlign = "left";
+
+      y += boxH + groupGap;
+    }
+  }
+
+  ctx.fillStyle = "#64748B";
+  ctx.font = `500 16px ${FONT_FAMILY}`;
+  ctx.fillText(
+    "Building Billing & Collections • Collected Payments Summary (INR / Asia/Kolkata)",
+    margin,
+    height - 26
+  );
+
+  return canvasToPngBlob(canvas);
+}
+
+export function downloadPngBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 /**
  * Trigger native OS share sheet with an image/png File (for WhatsApp),
  * or fall back to downloading the PNG file on desktop/unsupported browsers.

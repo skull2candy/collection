@@ -19,7 +19,13 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
-import { renderReceiptPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
+import {
+  downloadPngBlob,
+  renderBuildingCollectedPngBlob,
+  renderBuildingPendingPngBlob,
+  renderReceiptPngBlob,
+  shareOrDownloadPngBlob,
+} from "@/lib/image/pngGenerator";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import type { ReceiptPdfInput } from "@/lib/pdf/generators";
 import type { PendingPayerItem } from "@/lib/services/collectionService";
@@ -192,6 +198,8 @@ export function CollectorClient({
   const [deletingScreenshot, setDeletingScreenshot] = useState(false);
   const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [quickUploadTargetId, setQuickUploadTargetId] = useState<string | null>(null);
+  const [exportingImage, setExportingImage] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [reversalReason, setReversalReason] = useState("");
 
@@ -656,6 +664,118 @@ export function CollectorClient({
     [collectedPayments]
   );
 
+  async function handleExportPendingPng(mode: "share" | "download") {
+    setExportingImage(`pending:${mode}`);
+    setExportNotice(null);
+    setError(null);
+    try {
+      const selectedBuilding =
+        pendingBuildingFilter === "all"
+          ? "All Buildings"
+          : buildings.find((b) => b.id === pendingBuildingFilter)?.name ?? "Selected Building";
+      const blob = await renderBuildingPendingPngBlob({
+        scopeLabel: selectedBuilding,
+        generatedDateLabel: formatDateIST(todayIST()),
+        rows: filteredPending.map((item) => ({
+          buildingId: item.buildingId,
+          buildingName: item.buildingName,
+          unitNumber: item.unitNumber,
+          payerLabel:
+            item.tenant?.name || item.owner?.name || "Resident / Owner",
+          isOverdue: item.isOverdue,
+          isVacant: item.isVacant,
+          maintenanceDuePaise: item.maintenanceDuePaise,
+          electricityDuePaise: item.electricityDuePaise,
+          priorDuePaise: item.priorDuesPaise + item.adjustmentDuePaise,
+          totalDuePaise: item.totalDuePaise,
+        })),
+      });
+      const slug = selectedBuilding.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const fileName = `pending-payments-${slug}-${todayIST()}.png`;
+      if (mode === "download") {
+        downloadPngBlob(blob, fileName);
+        setExportNotice(`Downloaded ${fileName}`);
+      } else {
+        const out = await shareOrDownloadPngBlob(
+          blob,
+          fileName,
+          `Pending Payments — ${selectedBuilding}`
+        );
+        if (out === "downloaded") {
+          setExportNotice(`Downloaded ${fileName}`);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate pending payments image");
+    } finally {
+      setExportingImage(null);
+    }
+  }
+
+  async function handleExportCollectedPng(mode: "share" | "download") {
+    setExportingImage(`collected:${mode}`);
+    setExportNotice(null);
+    setError(null);
+    try {
+      const selectedBuilding =
+        collectedBuildingFilter === "all"
+          ? "All Buildings"
+          : buildings.find((b) => b.id === collectedBuildingFilter)?.name ?? "Selected Building";
+      const rowsToExport =
+        collectedStatusFilter === "reversed"
+          ? filteredCollected
+          : filteredCollected.filter((c) => c.status === "posted");
+
+      const blob = await renderBuildingCollectedPngBlob({
+        scopeLabel: selectedBuilding,
+        generatedDateLabel: formatDateIST(todayIST()),
+        rows: rowsToExport.map((c) => {
+          let maint = 0;
+          let elec = 0;
+          let other = 0;
+          for (const a of c.allocations ?? []) {
+            if (a.charge_head === "maintenance") maint += Number(a.amount_paise);
+            else if (a.charge_head === "electricity") elec += Number(a.amount_paise);
+            else other += Number(a.amount_paise);
+          }
+          return {
+            buildingId: c.building_id || c.building?.id || c.building?.name || "",
+            buildingName: c.building?.name ?? "Building",
+            unitNumber: c.unit?.unit_number ?? "—",
+            receiptNumber: c.receipt_number,
+            collectionDate: c.collection_date,
+            paymentMode: c.payment_mode,
+            collectorName: c.collected_by_name,
+            referenceNumber: c.reference_number,
+            maintenancePaidPaise: maint,
+            electricityPaidPaise: elec,
+            otherPaidPaise: other,
+            totalPaidPaise: Number(c.amount_paise),
+          };
+        }),
+      });
+      const slug = selectedBuilding.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const fileName = `collected-payments-${slug}-${todayIST()}.png`;
+      if (mode === "download") {
+        downloadPngBlob(blob, fileName);
+        setExportNotice(`Downloaded ${fileName}`);
+      } else {
+        const out = await shareOrDownloadPngBlob(
+          blob,
+          fileName,
+          `Collected Payments — ${selectedBuilding}`
+        );
+        if (out === "downloaded") {
+          setExportNotice(`Downloaded ${fileName}`);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate collected payments image");
+    } finally {
+      setExportingImage(null);
+    }
+  }
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Top Tabs: Need to Pay vs Collect Payment vs Collected */}
@@ -701,7 +821,7 @@ export function CollectorClient({
       {activeTab === "pending" && (
         <div className="space-y-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
                   Outstanding Dues
@@ -720,7 +840,32 @@ export function CollectorClient({
                   )
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportingImage !== null}
+                  onClick={() => handleExportPendingPng("share")}
+                  className="px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 shadow-xs"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  {exportingImage === "pending:share" ? "Rendering..." : "Share Pending PNG"}
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingImage !== null}
+                  onClick={() => handleExportPendingPng("download")}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {exportingImage === "pending:download" ? "Rendering..." : "Export PNG"}
+                </button>
+              </div>
             </div>
+            {exportNotice && (
+              <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                {exportNotice}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <select
@@ -924,21 +1069,53 @@ export function CollectorClient({
             </div>
           )}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
-            <div>
-              <h1 className="text-lg font-bold text-slate-900">Collected Payments & Receipts</h1>
-              <p className="text-xs text-slate-500">
-                {filteredCollected.length} receipts shown • Posted Total:{" "}
-                <strong className="text-emerald-800">
-                  {formatINR(filteredCollectedTotals.total)}
-                </strong>{" "}
-                (Maint {formatINR(filteredCollectedTotals.maint)} • Elec{" "}
-                {formatINR(filteredCollectedTotals.elec)}
-                {filteredCollectedTotals.other > 0
-                  ? ` • Other ${formatINR(filteredCollectedTotals.other)}`
-                  : ""}
-                )
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">
+                  Receipt Ledger
+                </p>
+                <h1 className="text-lg font-bold text-slate-900 mt-0.5">
+                  Collected Payments &amp; Receipts
+                </h1>
+                <p className="text-xs text-slate-500 tabular-nums mt-0.5">
+                  {filteredCollected.length} receipts shown • Posted Total:{" "}
+                  <strong className="text-emerald-800">
+                    {formatINR(filteredCollectedTotals.total)}
+                  </strong>{" "}
+                  (Maint {formatINR(filteredCollectedTotals.maint)} • Elec{" "}
+                  {formatINR(filteredCollectedTotals.elec)}
+                  {filteredCollectedTotals.other > 0
+                    ? ` • Other ${formatINR(filteredCollectedTotals.other)}`
+                    : ""}
+                  )
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportingImage !== null}
+                  onClick={() => handleExportCollectedPng("share")}
+                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 shadow-xs"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  {exportingImage === "collected:share" ? "Rendering..." : "Share Collected PNG"}
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingImage !== null}
+                  onClick={() => handleExportCollectedPng("download")}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {exportingImage === "collected:download" ? "Rendering..." : "Export PNG"}
+                </button>
+              </div>
             </div>
+            {exportNotice && (
+              <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                {exportNotice}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <select
