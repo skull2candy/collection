@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -9,7 +10,7 @@ export function isSupabaseConfigured(): boolean {
   );
 }
 
-export async function getCurrentProfile(): Promise<Profile | null> {
+export const getCurrentProfile = cache(async (): Promise<Profile | null> => {
   if (!isSupabaseConfigured()) return null;
 
   const supabase = await createServerSupabaseClient();
@@ -27,7 +28,7 @@ export async function getCurrentProfile(): Promise<Profile | null> {
 
   if (!profile || !profile.is_active) return null;
   return profile as Profile;
-}
+});
 
 export async function requirePageAuth(allowedRoles?: UserRole[]): Promise<Profile> {
   if (!isSupabaseConfigured()) {

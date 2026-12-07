@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -36,6 +36,9 @@ export function AppShell({ profile, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPath: string } | null>(
+    null
+  );
 
   const canBillOrImport = profile.role === "admin" || profile.role === "billing_staff";
   const isAdmin = profile.role === "admin";
@@ -102,6 +105,21 @@ export function AppShell({ profile, children }: AppShellProps) {
 
   const groups: NavItem["group"][] = ["Operations", "Portfolio & Data", "Admin"];
 
+  // Pre-warm primary mobile routes so bottom navigation responds instantaneously
+  const mobileBottomHrefs = navItems
+    .slice(0, 5)
+    .map((item) => item.href)
+    .join("|");
+  useEffect(() => {
+    for (const href of mobileBottomHrefs.split("|")) {
+      if (href) router.prefetch(href);
+    }
+  }, [mobileBottomHrefs, router]);
+
+  const effectivePath =
+    pendingNav && pendingNav.fromPath === pathname ? pendingNav.href : pathname;
+  const isNavigating = Boolean(pendingNav && pendingNav.fromPath === pathname);
+
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
@@ -147,12 +165,17 @@ export function AppShell({ profile, children }: AppShellProps) {
                 <div className="space-y-1">
                   {items.map((item) => {
                     const active =
-                      pathname === item.href || pathname.startsWith(`${item.href}/`);
+                      effectivePath === item.href || effectivePath.startsWith(`${item.href}/`);
                     const Icon = item.icon;
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
+                        onClick={() => {
+                          if (pathname !== item.href) {
+                            setPendingNav({ href: item.href, fromPath: pathname });
+                          }
+                        }}
                         className={`group relative flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                           active
                             ? "bg-teal-600/20 text-white ring-1 ring-teal-500/40"
@@ -208,7 +231,7 @@ export function AppShell({ profile, children }: AppShellProps) {
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 bg-slate-950/95 backdrop-blur text-white px-4 py-3 flex items-center justify-between border-b border-slate-800">
+      <header className="md:hidden sticky top-0 z-30 bg-slate-950 text-white px-4 py-3 flex items-center justify-between border-b border-slate-800">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white">
             <Building2 className="w-4 h-4" />
@@ -237,18 +260,23 @@ export function AppShell({ profile, children }: AppShellProps) {
 
       {/* Mobile Expanded Navigation Drawer */}
       {mobileMenuOpen ? (
-        <div className="md:hidden fixed inset-x-0 top-[57px] z-30 border-b border-slate-800 bg-slate-950/98 px-4 py-4 shadow-xl backdrop-blur">
+        <div className="md:hidden fixed inset-x-0 top-[57px] z-30 border-b border-slate-800 bg-slate-950 px-4 py-4 shadow-xl">
           <div className="space-y-1.5">
             {navItems.map((item) => {
               const active =
-                pathname === item.href || pathname.startsWith(`${item.href}/`);
+                effectivePath === item.href || effectivePath.startsWith(`${item.href}/`);
               const Icon = item.icon;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium ${
+                  onClick={() => {
+                    if (pathname !== item.href) {
+                      setPendingNav({ href: item.href, fromPath: pathname });
+                    }
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium active:scale-[0.98] transition-transform ${
                     active
                       ? "bg-teal-600 text-white"
                       : "bg-slate-900/70 text-slate-200 hover:bg-slate-900"
@@ -281,22 +309,38 @@ export function AppShell({ profile, children }: AppShellProps) {
         </div>
       </main>
 
-      {/* Mobile Sticky Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 flex items-center justify-around px-1 py-1.5 shadow-[0_-4px_20px_-6px_rgba(15,23,42,0.12)]">
+      {/* Mobile Sticky Bottom Navigation (solid opaque bg for 60fps mobile compositing) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-2px_12px_-4px_rgba(15,23,42,0.1)] select-none">
         {navItems.slice(0, 5).map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active =
+            effectivePath === item.href || effectivePath.startsWith(`${item.href}/`);
+          const isPendingTarget = isNavigating && pendingNav?.href === item.href;
           const Icon = item.icon;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center min-w-[60px] min-h-[46px] py-1 px-2 rounded-xl text-[11px] font-medium transition-colors ${
+              prefetch
+              onClick={() => {
+                if (pathname !== item.href) {
+                  setPendingNav({ href: item.href, fromPath: pathname });
+                }
+              }}
+              className={`relative flex flex-col items-center justify-center min-w-[60px] min-h-[46px] py-1 px-2 rounded-xl text-[11px] font-medium active:scale-95 transition-transform duration-100 ${
                 active
                   ? "text-teal-800 bg-teal-50 font-semibold"
-                  : "text-slate-500 hover:text-slate-900"
+                  : "text-slate-500 active:bg-slate-100"
               }`}
             >
-              <Icon className={`w-5 h-5 mb-0.5 ${active ? "text-teal-700" : ""}`} />
+              <Icon
+                className={`w-5 h-5 mb-0.5 ${
+                  isPendingTarget
+                    ? "text-teal-600 animate-pulse"
+                    : active
+                      ? "text-teal-700"
+                      : ""
+                }`}
+              />
               <span>{item.shortLabel}</span>
             </Link>
           );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -234,9 +234,17 @@ export function DashboardClient({
     }
   }, [buildQueryString]);
 
+  const skippedInitialFetchRef = useRef(false);
+
   useEffect(() => {
-    let cancelled = false;
     const qs = buildQueryString();
+    // Skip redundant duplicate fetch when Dashboard first mounts with SSR initialData and no filters
+    if (!skippedInitialFetchRef.current && !qs) {
+      skippedInitialFetchRef.current = true;
+      return;
+    }
+    skippedInitialFetchRef.current = true;
+    let cancelled = false;
     fetch(`/api/reports${qs ? `?${qs}` : ""}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {

@@ -27,6 +27,16 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a,
+button,
+[role="button"],
+select,
+input,
+textarea {
+  touch-action: manipulation;
 }
 
 .tabular-nums {
