@@ -149,7 +149,10 @@ export function addFormattedReportSheet(
         cell.numFmt = "dd-mmm-yyyy";
       } else if (col.type === "link") {
         const url = String(val);
-        cell.value = { text: "View Screenshot", hyperlink: url };
+        cell.value = {
+          text: url.includes("gallery=1") ? "View Screenshots" : "View Screenshot",
+          hyperlink: url,
+        };
         cell.font = { color: { argb: "FF0F766E" }, underline: true, bold: true };
         cell.alignment = { horizontal: "center" };
       } else {

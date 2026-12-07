@@ -4,11 +4,14 @@ import { requireApiAuth } from "@/lib/auth";
 import { todayIST } from "@/lib/dates";
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  MAX_SCREENSHOTS_PER_COLLECTION,
   MAX_SCREENSHOT_BYTES,
+  type PaymentScreenshotMeta,
+  type UpsertPaymentScreenshotInput,
+  insertPaymentScreenshots,
   isScreenshotAllowedMode,
   isScreenshotDbConfigured,
-  listScreenshotMetadataByCollectionIds,
-  upsertPaymentScreenshot,
+  listScreenshotsMapByCollectionIds,
 } from "@/lib/db/screenshotDb";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -45,22 +48,25 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const collections = data ?? [];
-  let screenshotMap: Record<string, unknown> = {};
+  let screenshotsMap: Record<string, PaymentScreenshotMeta[]> = {};
   if (isScreenshotDbConfigured() && collections.length > 0) {
     try {
-      screenshotMap = await listScreenshotMetadataByCollectionIds(
+      screenshotsMap = await listScreenshotsMapByCollectionIds(
         collections.map((c) => c.id)
       );
     } catch {
-      // Do not fail Supabase collection listing if screenshot DB is temporarily unreachable
-      screenshotMap = {};
+      screenshotsMap = {};
     }
   }
 
-  const enriched = collections.map((c) => ({
-    ...c,
-    screenshot: screenshotMap[c.id] ?? null,
-  }));
+  const enriched = collections.map((c) => {
+    const list = screenshotsMap[c.id] ?? [];
+    return {
+      ...c,
+      screenshot: list[0] ?? null,
+      screenshots: list,
+    };
+  });
 
   return NextResponse.json({
     collections: enriched,
@@ -95,7 +101,7 @@ export async function POST(request: Request) {
   try {
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
     let rawPayload: unknown;
-    let uploadedFile: File | null = null;
+    const uploadedFiles: File[] = [];
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await request.formData();
@@ -104,9 +110,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Missing collection payload" }, { status: 400 });
       }
       rawPayload = JSON.parse(payloadRaw);
-      const filePart = formData.get("file");
-      if (filePart instanceof File && filePart.size > 0) {
-        uploadedFile = filePart;
+      for (const part of [...formData.getAll("file"), ...formData.getAll("files")]) {
+        if (part instanceof File && part.size > 0) {
+          uploadedFiles.push(part);
+        }
       }
     } else {
       rawPayload = await request.json();
@@ -116,32 +123,27 @@ export async function POST(request: Request) {
 
     // Mandatory screenshot validation for UPI, Bank Transfer, and Cheque
     const requiresScreenshot = isScreenshotAllowedMode(body.paymentMode);
-    let fileBuffer: Buffer | null = null;
-    let fileMimeType = "image/png";
+    const preparedFiles: Array<{
+      fileName: string;
+      mimeType: string;
+      buffer: Buffer;
+    }> = [];
 
     if (requiresScreenshot) {
-      if (!uploadedFile) {
+      if (uploadedFiles.length === 0) {
         return NextResponse.json(
           {
             error:
-              "Payment screenshot is mandatory for UPI, Bank Transfer, and Cheque collections.",
+              "At least one payment screenshot is mandatory for UPI, Bank Transfer, and Cheque collections.",
           },
           { status: 400 }
         );
       }
-      if (uploadedFile.size <= 0) {
-        return NextResponse.json({ error: "Uploaded screenshot is empty." }, { status: 400 });
-      }
-      if (uploadedFile.size > MAX_SCREENSHOT_BYTES) {
+      if (uploadedFiles.length > MAX_SCREENSHOTS_PER_COLLECTION) {
         return NextResponse.json(
-          { error: "Screenshot exceeds the 5 MB limit. Upload a smaller image." },
-          { status: 400 }
-        );
-      }
-      fileMimeType = (uploadedFile.type || "image/png").toLowerCase();
-      if (!ALLOWED_IMAGE_MIME_TYPES.has(fileMimeType)) {
-        return NextResponse.json(
-          { error: "Unsupported screenshot format. Upload PNG, JPG, WEBP, GIF, or HEIC." },
+          {
+            error: `You can upload up to ${MAX_SCREENSHOTS_PER_COLLECTION} screenshots per payment.`,
+          },
           { status: 400 }
         );
       }
@@ -154,7 +156,33 @@ export async function POST(request: Request) {
           { status: 503 }
         );
       }
-      fileBuffer = Buffer.from(await uploadedFile.arrayBuffer());
+
+      for (const file of uploadedFiles) {
+        if (file.size <= 0) {
+          return NextResponse.json(
+            { error: "One of the uploaded screenshots is empty." },
+            { status: 400 }
+          );
+        }
+        if (file.size > MAX_SCREENSHOT_BYTES) {
+          return NextResponse.json(
+            { error: `"${file.name}" exceeds the 5 MB size limit.` },
+            { status: 400 }
+          );
+        }
+        const mime = (file.type || "image/png").toLowerCase();
+        if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
+          return NextResponse.json(
+            { error: `"${file.name}" has an unsupported format. Upload PNG, JPG, WEBP, GIF, or HEIC.` },
+            { status: 400 }
+          );
+        }
+        preparedFiles.push({
+          fileName: file.name || "proof.png",
+          mimeType: mime,
+          buffer: Buffer.from(await file.arrayBuffer()),
+        });
+      }
     }
 
     const { data, error } = await auth.supabase.rpc("record_collection", {
@@ -179,23 +207,29 @@ export async function POST(request: Request) {
     }
 
     const res = data[0];
-    let savedScreenshot = null;
+    let savedScreenshots: PaymentScreenshotMeta[] = [];
 
-    if (requiresScreenshot && uploadedFile && fileBuffer && isScreenshotAllowedMode(body.paymentMode)) {
+    if (
+      requiresScreenshot &&
+      preparedFiles.length > 0 &&
+      isScreenshotAllowedMode(body.paymentMode)
+    ) {
+      const mode = body.paymentMode;
+      const inputs: UpsertPaymentScreenshotInput[] = preparedFiles.map((f, idx) => ({
+        collectionId: res.collection_id,
+        receiptNumber: res.receipt_number,
+        paymentMode: mode,
+        fileName: f.fileName || `${res.receipt_number}-${idx + 1}.png`,
+        mimeType: f.mimeType,
+        sizeBytes: f.buffer.length,
+        imageData: f.buffer,
+        uploadedById: auth.profile.id,
+        uploadedByName: body.collectedByName || auth.profile.full_name,
+      }));
+
       try {
-        savedScreenshot = await upsertPaymentScreenshot({
-          collectionId: res.collection_id,
-          receiptNumber: res.receipt_number,
-          paymentMode: body.paymentMode,
-          fileName: uploadedFile.name || `${res.receipt_number}.png`,
-          mimeType: fileMimeType,
-          sizeBytes: fileBuffer.length,
-          imageData: fileBuffer,
-          uploadedById: auth.profile.id,
-          uploadedByName: body.collectedByName || auth.profile.full_name,
-        });
+        savedScreenshots = await insertPaymentScreenshots(inputs);
       } catch (ssErr) {
-        // Atomic rollback if saving mandatory screenshot fails on a brand-new collection
         if (!res.already_existed) {
           try {
             const adminSb = createAdminSupabaseClient();
@@ -208,7 +242,7 @@ export async function POST(request: Request) {
             // Best-effort rollback
           }
         }
-        const ssMsg = ssErr instanceof Error ? ssErr.message : "Failed to store screenshot";
+        const ssMsg = ssErr instanceof Error ? ssErr.message : "Failed to store screenshots";
         return NextResponse.json(
           { error: `Collection aborted because screenshot storage failed: ${ssMsg}` },
           { status: 500 }
@@ -221,7 +255,8 @@ export async function POST(request: Request) {
         collectionId: res.collection_id,
         receiptNumber: res.receipt_number,
         alreadyExisted: res.already_existed,
-        screenshot: savedScreenshot,
+        screenshot: savedScreenshots[0] ?? null,
+        screenshots: savedScreenshots,
       },
       { status: res.already_existed ? 200 : 201 }
     );

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import {
   isScreenshotDbConfigured,
-  listScreenshotMetadataByCollectionIds,
+  listScreenshotsMapByCollectionIds,
 } from "@/lib/db/screenshotDb";
 import { generateInDepthWorkbookXlsx } from "@/lib/excel/reportExporter";
 import { fetchPendingPayers } from "@/lib/services/collectionService";
@@ -38,9 +38,13 @@ export async function GET(request: Request) {
   const collectionIds = data.reports.dailyCollections.map((c) => c.collectionId);
   if (isScreenshotDbConfigured() && collectionIds.length > 0) {
     try {
-      const metaMap = await listScreenshotMetadataByCollectionIds(collectionIds);
-      for (const cid of Object.keys(metaMap)) {
-        screenshotUrlMap[cid] = `${origin}/api/collections/${cid}/screenshot`;
+      const grouped = await listScreenshotsMapByCollectionIds(collectionIds);
+      for (const [cid, list] of Object.entries(grouped)) {
+        if (list.length > 1) {
+          screenshotUrlMap[cid] = `${origin}/api/collections/${cid}/screenshot?gallery=1`;
+        } else if (list.length === 1) {
+          screenshotUrlMap[cid] = `${origin}/api/collections/${cid}/screenshot`;
+        }
       }
     } catch {
       // Do not fail Excel export if screenshot DB is temporarily unavailable

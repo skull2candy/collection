@@ -3,7 +3,7 @@ import { CollectorClient } from "@/components/CollectorClient";
 import { requirePageAuth } from "@/lib/auth";
 import {
   isScreenshotDbConfigured,
-  listScreenshotMetadataByCollectionIds,
+  listScreenshotsMapByCollectionIds,
 } from "@/lib/db/screenshotDb";
 import { fetchPendingPayers } from "@/lib/services/collectionService";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -44,21 +44,25 @@ export default async function CollectPage({
     ]);
 
   const screenshotDbConfigured = isScreenshotDbConfigured();
-  let screenshotMap: Record<string, unknown> = {};
+  let screenshotsMap: Record<string, unknown[]> = {};
   if (screenshotDbConfigured && (collectedPayments?.length ?? 0) > 0) {
     try {
-      screenshotMap = await listScreenshotMetadataByCollectionIds(
+      screenshotsMap = await listScreenshotsMapByCollectionIds(
         (collectedPayments ?? []).map((c) => c.id)
       );
     } catch {
-      screenshotMap = {};
+      screenshotsMap = {};
     }
   }
 
-  const enrichedCollectedPayments = (collectedPayments ?? []).map((c) => ({
-    ...c,
-    screenshot: screenshotMap[c.id] ?? null,
-  }));
+  const enrichedCollectedPayments = (collectedPayments ?? []).map((c) => {
+    const list = screenshotsMap[c.id] ?? [];
+    return {
+      ...c,
+      screenshot: list[0] ?? null,
+      screenshots: list,
+    };
+  });
 
   const explicitTab: "pending" | "collect" | "collected" | undefined =
     tab === "collected"

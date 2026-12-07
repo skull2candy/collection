@@ -6,12 +6,14 @@ import {
   type SqlExecutor,
   deletePaymentScreenshot,
   getPaymentScreenshot,
-  listScreenshotMetadataByCollectionIds,
+  insertPaymentScreenshots,
+  listScreenshotsForCollection,
+  listScreenshotsMapByCollectionIds,
   upsertPaymentScreenshot,
 } from "../src/lib/db/screenshotDb";
 
 describe("Payment Screenshot Database Storage", () => {
-  it("stores, replaces, lists, and deletes PNG/JPG proofs for UPI, Bank Transfer, and Cheque only", async () => {
+  it("stores multiple screenshots per collection, replaces one, lists, and selectively deletes proofs", async () => {
     const db = new PGlite();
     await db.exec(PAYMENT_SCREENSHOTS_DDL);
 
@@ -21,23 +23,37 @@ describe("Payment Screenshot Database Storage", () => {
 
     const upiId = randomUUID();
     const bankId = randomUUID();
-    const chequeId = randomUUID();
-    const samplePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    const samplePng1 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    const samplePng2 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 5, 6, 7, 8]);
     const replacementJpg = Buffer.from([255, 216, 255, 224, 9, 8, 7]);
 
-    await upsertPaymentScreenshot(
-      {
-        collectionId: upiId,
-        receiptNumber: "RCP-202612-0001",
-        paymentMode: "upi",
-        fileName: "gpay-proof.png",
-        mimeType: "image/png",
-        sizeBytes: samplePng.length,
-        imageData: samplePng,
-        uploadedByName: "Collector Demo",
-      },
+    // Upload 2 screenshots for the same UPI receipt
+    const inserted = await insertPaymentScreenshots(
+      [
+        {
+          collectionId: upiId,
+          receiptNumber: "RCP-202612-0001",
+          paymentMode: "upi",
+          fileName: "gpay-1.png",
+          mimeType: "image/png",
+          sizeBytes: samplePng1.length,
+          imageData: samplePng1,
+          uploadedByName: "Collector Demo",
+        },
+        {
+          collectionId: upiId,
+          receiptNumber: "RCP-202612-0001",
+          paymentMode: "upi",
+          fileName: "gpay-2.png",
+          mimeType: "image/png",
+          sizeBytes: samplePng2.length,
+          imageData: samplePng2,
+          uploadedByName: "Collector Demo",
+        },
+      ],
       executor
     );
+    expect(inserted).toHaveLength(2);
 
     await upsertPaymentScreenshot(
       {
@@ -46,21 +62,8 @@ describe("Payment Screenshot Database Storage", () => {
         paymentMode: "bank_transfer",
         fileName: "neft.png",
         mimeType: "image/png",
-        sizeBytes: samplePng.length,
-        imageData: samplePng,
-      },
-      executor
-    );
-
-    await upsertPaymentScreenshot(
-      {
-        collectionId: chequeId,
-        receiptNumber: "RCP-202612-0003",
-        paymentMode: "cheque",
-        fileName: "cheque.jpg",
-        mimeType: "image/jpeg",
-        sizeBytes: replacementJpg.length,
-        imageData: replacementJpg,
+        sizeBytes: samplePng1.length,
+        imageData: samplePng1,
       },
       executor
     );
@@ -75,24 +78,23 @@ describe("Payment Screenshot Database Storage", () => {
           paymentMode: "cash",
           fileName: "cash.png",
           mimeType: "image/png",
-          sizeBytes: samplePng.length,
-          imageData: samplePng,
+          sizeBytes: samplePng1.length,
+          imageData: samplePng1,
         },
         executor
       )
     ).rejects.toThrow();
 
-    // Verify metadata map & binary read-back
-    const meta = await listScreenshotMetadataByCollectionIds(
-      [upiId, bankId, chequeId],
-      executor
-    );
-    expect(Object.keys(meta)).toHaveLength(3);
-    expect(meta[upiId]?.fileName).toBe("gpay-proof.png");
+    // Verify grouped map returns all screenshots per collection
+    const grouped = await listScreenshotsMapByCollectionIds([upiId, bankId], executor);
+    expect(grouped[upiId]).toHaveLength(2);
+    expect(grouped[bankId]).toHaveLength(1);
 
-    // Replace existing UPI screenshot via ON CONFLICT DO UPDATE
+    // Replace the second UPI screenshot specifically by screenshotId
+    const secondId = inserted[1].id;
     await upsertPaymentScreenshot(
       {
+        screenshotId: secondId,
         collectionId: upiId,
         receiptNumber: "RCP-202612-0001",
         paymentMode: "upi",
@@ -104,15 +106,16 @@ describe("Payment Screenshot Database Storage", () => {
       executor
     );
 
-    const stored = await getPaymentScreenshot(upiId, executor);
-    expect(stored).not.toBeNull();
-    expect(stored?.fileName).toBe("phonepe-updated.jpg");
-    expect(Buffer.compare(stored!.imageData, replacementJpg)).toBe(0);
+    const fetchedSecond = await getPaymentScreenshot(upiId, secondId, executor);
+    expect(fetchedSecond).not.toBeNull();
+    expect(fetchedSecond?.fileName).toBe("phonepe-updated.jpg");
+    expect(Buffer.compare(fetchedSecond!.imageData, replacementJpg)).toBe(0);
 
-    // Delete proof
-    const deleted = await deletePaymentScreenshot(chequeId, executor);
-    expect(deleted).toBe(true);
-    const afterDelete = await getPaymentScreenshot(chequeId, executor);
-    expect(afterDelete).toBeNull();
+    // Selectively delete only the first screenshot -> second remains intact
+    const deletedFirst = await deletePaymentScreenshot(upiId, inserted[0].id, executor);
+    expect(deletedFirst).toBe(true);
+    const remaining = await listScreenshotsForCollection(upiId, executor);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe(secondId);
   });
 });

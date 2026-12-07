@@ -10,12 +10,14 @@ import {
   ImagePlus,
   IndianRupee,
   MessageCircle,
+  Plus,
   RotateCcw,
   Search,
   Share2,
   Trash2,
   Upload,
   Users,
+  X,
 } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
@@ -86,6 +88,14 @@ function supportsPaymentScreenshot(mode: string): boolean {
   return SCREENSHOT_MODES.has(mode);
 }
 
+function getRowScreenshots(c: {
+  screenshot?: ScreenshotMeta | null;
+  screenshots?: ScreenshotMeta[];
+}): ScreenshotMeta[] {
+  if (c.screenshots && c.screenshots.length > 0) return c.screenshots;
+  return c.screenshot ? [c.screenshot] : [];
+}
+
 interface CollectionRow {
   id: string;
   receipt_number: string;
@@ -99,6 +109,7 @@ interface CollectionRow {
   status: string;
   reversal_reason: string | null;
   screenshot?: ScreenshotMeta | null;
+  screenshots?: ScreenshotMeta[];
   building?: { id: string; name: string; code: string } | null;
   unit?: { id: string; unit_number: string } | null;
   allocations?: Array<{
@@ -227,22 +238,28 @@ export function CollectorClient({
     receiptNumber: string;
     paymentMode?: string;
     screenshot?: ScreenshotMeta | null;
+    screenshots?: ScreenshotMeta[];
     screenshotWarning?: string | null;
     payload?: ReceiptPdfInput;
   } | null>(null);
-  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
-  const [screenshotPreviewUrl, setScreenshotPreviewUrl] = useState<string | null>(null);
+  const [screenshotFiles, setScreenshotFiles] = useState<
+    Array<{ id: string; file: File; previewUrl: string }>
+  >([]);
   const [uploadingCollectionId, setUploadingCollectionId] = useState<string | null>(null);
   const [viewingScreenshot, setViewingScreenshot] = useState<{
     collectionId: string;
     receiptNumber: string;
     paymentMode: string;
-    meta?: ScreenshotMeta | null;
+    items: ScreenshotMeta[];
+    activeIndex: number;
     version: number;
   } | null>(null);
   const [deletingScreenshot, setDeletingScreenshot] = useState(false);
   const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const [quickUploadTargetId, setQuickUploadTargetId] = useState<string | null>(null);
+  const [quickUploadTarget, setQuickUploadTarget] = useState<{
+    collectionId: string;
+    replaceId?: string;
+  } | null>(null);
   const [exportingImage, setExportingImage] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [reversingId, setReversingId] = useState<string | null>(null);
@@ -393,28 +410,49 @@ export function CollectorClient({
     setAllocInputs(next);
   }
 
-  function handleSelectFormScreenshot(file: File | null) {
-    if (screenshotPreviewUrl) {
-      URL.revokeObjectURL(screenshotPreviewUrl);
-    }
-    if (!file) {
-      setScreenshotFile(null);
-      setScreenshotPreviewUrl(null);
-      return;
-    }
-    setScreenshotFile(file);
-    setScreenshotPreviewUrl(URL.createObjectURL(file));
+  function handleAddFormScreenshots(files: FileList | File[] | null) {
+    if (!files || files.length === 0) return;
+    const incoming = Array.from(files);
+    setScreenshotFiles((prev) => {
+      const remainingSlots = Math.max(0, 10 - prev.length);
+      const nextItems = incoming.slice(0, remainingSlots).map((file, idx) => ({
+        id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      return [...prev, ...nextItems];
+    });
   }
 
-  async function uploadScreenshotForCollection(
+  function handleRemoveFormScreenshot(itemId: string) {
+    setScreenshotFiles((prev) => {
+      const target = prev.find((p) => p.id === itemId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== itemId);
+    });
+  }
+
+  function clearFormScreenshots() {
+    setScreenshotFiles((prev) => {
+      for (const p of prev) URL.revokeObjectURL(p.previewUrl);
+      return [];
+    });
+  }
+
+  async function uploadScreenshotsForCollection(
     collectionId: string,
-    file: File
-  ): Promise<{ ok: boolean; screenshot?: ScreenshotMeta; error?: string }> {
+    files: File[],
+    replaceId?: string
+  ): Promise<{ ok: boolean; screenshots?: ScreenshotMeta[]; error?: string }> {
+    if (files.length === 0) return { ok: false, error: "No image files selected" };
     setUploadingCollectionId(collectionId);
     try {
       const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch(`/api/collections/${collectionId}/screenshot`, {
+      for (const f of files) {
+        fd.append("file", f);
+      }
+      const query = replaceId ? `?replaceId=${encodeURIComponent(replaceId)}` : "";
+      const res = await fetch(`/api/collections/${collectionId}/screenshot${query}`, {
         method: "POST",
         body: fd,
       });
@@ -422,24 +460,36 @@ export function CollectorClient({
       if (!res.ok) {
         return { ok: false, error: json.error || "Screenshot upload failed" };
       }
-      const saved = json.screenshot as ScreenshotMeta;
+      const all = (json.screenshots as ScreenshotMeta[]) ?? (json.screenshot ? [json.screenshot] : []);
+      const first = all[0] ?? null;
       setCollectedPayments((prev) =>
-        prev.map((row) => (row.id === collectionId ? { ...row, screenshot: saved } : row))
+        prev.map((row) =>
+          row.id === collectionId ? { ...row, screenshot: first, screenshots: all } : row
+        )
       );
       setCollections((prev) =>
-        prev.map((row) => (row.id === collectionId ? { ...row, screenshot: saved } : row))
+        prev.map((row) =>
+          row.id === collectionId ? { ...row, screenshot: first, screenshots: all } : row
+        )
       );
       setReceiptResult((prev) =>
         prev && prev.collectionId === collectionId
-          ? { ...prev, screenshot: saved, screenshotWarning: null }
+          ? { ...prev, screenshot: first, screenshots: all, screenshotWarning: null }
           : prev
       );
       setViewingScreenshot((prev) =>
         prev && prev.collectionId === collectionId
-          ? { ...prev, meta: saved, version: Date.now() }
+          ? {
+              ...prev,
+              items: all,
+              activeIndex: replaceId
+                ? Math.min(prev.activeIndex, Math.max(0, all.length - 1))
+                : Math.max(0, all.length - 1),
+              version: Date.now(),
+            }
           : prev
       );
-      return { ok: true, screenshot: saved };
+      return { ok: true, screenshots: all };
     } catch (err) {
       return {
         ok: false,
@@ -450,27 +500,49 @@ export function CollectorClient({
     }
   }
 
-  async function handleDeleteScreenshot(collectionId: string) {
+  async function handleDeleteScreenshot(collectionId: string, screenshotId: string) {
     setDeletingScreenshot(true);
     try {
-      const res = await fetch(`/api/collections/${collectionId}/screenshot`, {
-        method: "DELETE",
-      });
+      const res = await fetch(
+        `/api/collections/${collectionId}/screenshot?screenshotId=${encodeURIComponent(screenshotId)}`,
+        { method: "DELETE" }
+      );
+      const d = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
         setError(d.error || "Failed to delete screenshot");
         return;
       }
+      const remaining = (d.screenshots as ScreenshotMeta[]) ?? [];
+      const first = remaining[0] ?? null;
       setCollectedPayments((prev) =>
-        prev.map((row) => (row.id === collectionId ? { ...row, screenshot: null } : row))
+        prev.map((row) =>
+          row.id === collectionId ? { ...row, screenshot: first, screenshots: remaining } : row
+        )
       );
       setCollections((prev) =>
-        prev.map((row) => (row.id === collectionId ? { ...row, screenshot: null } : row))
+        prev.map((row) =>
+          row.id === collectionId ? { ...row, screenshot: first, screenshots: remaining } : row
+        )
       );
       setReceiptResult((prev) =>
-        prev && prev.collectionId === collectionId ? { ...prev, screenshot: null } : prev
+        prev && prev.collectionId === collectionId
+          ? { ...prev, screenshot: first, screenshots: remaining }
+          : prev
       );
-      setViewingScreenshot(null);
+      if (remaining.length === 0) {
+        setViewingScreenshot(null);
+      } else {
+        setViewingScreenshot((prev) =>
+          prev && prev.collectionId === collectionId
+            ? {
+                ...prev,
+                items: remaining,
+                activeIndex: Math.min(prev.activeIndex, remaining.length - 1),
+                version: Date.now(),
+              }
+            : prev
+        );
+      }
     } finally {
       setDeletingScreenshot(false);
     }
@@ -482,8 +554,8 @@ export function CollectorClient({
       setError("Enter at least one payment allocation amount.");
       return;
     }
-    if (supportsPaymentScreenshot(paymentMode) && !screenshotFile) {
-      setError("Payment screenshot is mandatory for UPI, Bank Transfer, and Cheque payments.");
+    if (supportsPaymentScreenshot(paymentMode) && screenshotFiles.length === 0) {
+      setError("At least one payment screenshot is mandatory for UPI, Bank Transfer, and Cheque payments.");
       return;
     }
     setSubmitting(true);
@@ -507,10 +579,12 @@ export function CollectorClient({
       };
 
       let res: Response;
-      if (supportsPaymentScreenshot(paymentMode) && screenshotFile) {
+      if (supportsPaymentScreenshot(paymentMode) && screenshotFiles.length > 0) {
         const fd = new FormData();
         fd.append("payload", JSON.stringify(payloadObj));
-        fd.append("file", screenshotFile);
+        for (const item of screenshotFiles) {
+          fd.append("file", item.file);
+        }
         res = await fetch("/api/collections", {
           method: "POST",
           body: fd,
@@ -530,11 +604,13 @@ export function CollectorClient({
         return;
       }
 
+      const savedList = (data.screenshots as ScreenshotMeta[] | undefined) ?? (data.screenshot ? [data.screenshot] : []);
       setReceiptResult({
         collectionId: data.collectionId,
         receiptNumber: data.receiptNumber,
         paymentMode,
-        screenshot: (data.screenshot as ScreenshotMeta | null) ?? null,
+        screenshot: savedList[0] ?? null,
+        screenshots: savedList,
         screenshotWarning: null,
       });
       // Pre-fetch full receipt breakdown so Share PNG executes immediately inside tap gesture
@@ -553,7 +629,7 @@ export function CollectorClient({
       setReferenceNumber("");
       setNotes("");
       setIdempotencyKey("");
-      handleSelectFormScreenshot(null);
+      clearFormScreenshots();
       await loadUnitCharges(activeUnitId);
       fetch("/api/collections/pending")
         .then((r) => (r.ok ? r.json() : null))
@@ -1302,8 +1378,9 @@ export function CollectorClient({
                     <span className="text-lg font-extrabold text-slate-900 mr-1 tabular-nums">
                       {formatINR(c.amount_paise)}
                     </span>
-                    {supportsPaymentScreenshot(c.payment_mode) &&
-                      (c.screenshot ? (
+                    {supportsPaymentScreenshot(c.payment_mode) && (() => {
+                      const items = getRowScreenshots(c);
+                      return items.length > 0 ? (
                         <button
                           type="button"
                           onClick={() =>
@@ -1311,21 +1388,22 @@ export function CollectorClient({
                               collectionId: c.id,
                               receiptNumber: c.receipt_number,
                               paymentMode: c.payment_mode,
-                              meta: c.screenshot,
+                              items,
+                              activeIndex: 0,
                               version: Date.now(),
                             })
                           }
                           className="px-2.5 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-teal-800 text-xs font-semibold hover:bg-teal-100 flex items-center gap-1"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          Screenshot
+                          {items.length > 1 ? `Screenshots (${items.length})` : "Screenshot"}
                         </button>
                       ) : (
                         <button
                           type="button"
                           disabled={uploadingCollectionId === c.id}
                           onClick={() => {
-                            setQuickUploadTargetId(c.id);
+                            setQuickUploadTarget({ collectionId: c.id });
                             quickUploadInputRef.current?.click();
                           }}
                           className="px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 flex items-center gap-1 disabled:opacity-50"
@@ -1333,7 +1411,8 @@ export function CollectorClient({
                           <Upload className="w-3.5 h-3.5" />
                           {uploadingCollectionId === c.id ? "Uploading..." : "Add Proof"}
                         </button>
-                      ))}
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => shareOrDownloadReceiptPng(c.id, c.receipt_number, "share")}
@@ -1423,8 +1502,9 @@ export function CollectorClient({
             >
               Printable A4 PDF
             </a>
-            {receiptResult.paymentMode && supportsPaymentScreenshot(receiptResult.paymentMode) && (
-              receiptResult.screenshot ? (
+            {receiptResult.paymentMode && supportsPaymentScreenshot(receiptResult.paymentMode) && (() => {
+              const items = getRowScreenshots(receiptResult);
+              return items.length > 0 ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -1432,21 +1512,24 @@ export function CollectorClient({
                       collectionId: receiptResult.collectionId,
                       receiptNumber: receiptResult.receiptNumber,
                       paymentMode: receiptResult.paymentMode ?? "upi",
-                      meta: receiptResult.screenshot,
+                      items,
+                      activeIndex: 0,
                       version: Date.now(),
                     })
                   }
                   className="px-4 py-2.5 rounded-xl bg-emerald-800/80 border border-emerald-400/50 text-emerald-100 font-semibold text-xs flex items-center gap-1.5"
                 >
                   <Eye className="w-4 h-4" />
-                  View Uploaded Screenshot
+                  {items.length > 1
+                    ? `View Screenshots (${items.length})`
+                    : "View Uploaded Screenshot"}
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={uploadingCollectionId === receiptResult.collectionId}
                   onClick={() => {
-                    setQuickUploadTargetId(receiptResult.collectionId);
+                    setQuickUploadTarget({ collectionId: receiptResult.collectionId });
                     quickUploadInputRef.current?.click();
                   }}
                   className="px-4 py-2.5 rounded-xl bg-emerald-800/80 border border-emerald-400/50 text-emerald-100 font-semibold text-xs flex items-center gap-1.5"
@@ -1456,8 +1539,8 @@ export function CollectorClient({
                     ? "Uploading..."
                     : "Upload Payment Screenshot"}
                 </button>
-              )
-            )}
+              );
+            })()}
           </div>
           {receiptResult.screenshotWarning && (
             <p className="text-xs bg-amber-500/20 border border-amber-300/40 text-amber-100 rounded-xl px-3 py-2">
@@ -1748,7 +1831,7 @@ export function CollectorClient({
                     const nextMode = e.target.value as PaymentMode;
                     setPaymentMode(nextMode);
                     if (!supportsPaymentScreenshot(nextMode)) {
-                      handleSelectFormScreenshot(null);
+                      clearFormScreenshots();
                     }
                   }}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium"
@@ -1775,8 +1858,8 @@ export function CollectorClient({
 
             {supportsPaymentScreenshot(paymentMode) && (
               <div
-                className={`rounded-xl border border-dashed p-3.5 space-y-2.5 ${
-                  screenshotFile
+                className={`rounded-xl border border-dashed p-3.5 space-y-3 ${
+                  screenshotFiles.length > 0
                     ? "border-emerald-300 bg-emerald-50/40"
                     : "border-rose-300 bg-rose-50/40"
                 }`}
@@ -1785,7 +1868,7 @@ export function CollectorClient({
                   <div className="flex items-center gap-2">
                     <div
                       className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                        screenshotFile
+                        screenshotFiles.length > 0
                           ? "bg-emerald-100 text-emerald-700"
                           : "bg-rose-100 text-rose-700"
                       }`}
@@ -1796,34 +1879,36 @@ export function CollectorClient({
                       <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <span>
                           {paymentMode === "upi"
-                            ? "UPI Payment Screenshot *"
+                            ? "UPI Payment Screenshots *"
                             : paymentMode === "bank_transfer"
-                              ? "Bank Transfer Screenshot / Slip *"
-                              : "Cheque Photo / Deposit Slip *"}
+                              ? "Bank Transfer Screenshots / Slips *"
+                              : "Cheque Photos / Deposit Slips *"}
                         </span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            screenshotFile
+                            screenshotFiles.length > 0
                               ? "bg-emerald-100 text-emerald-800"
                               : "bg-rose-100 text-rose-800"
                           }`}
                         >
-                          {screenshotFile ? "Attached" : "Required"}
+                          {screenshotFiles.length > 0
+                            ? `${screenshotFiles.length} Attached`
+                            : "Required"}
                         </span>
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Mandatory before recording • PNG, JPG, WEBP up to 5 MB
+                        Upload 1 to 10 screenshots • PNG, JPG, WEBP up to 5 MB each
                         {!screenshotDbConfigured ? " (active when deployed on Vercel)" : ""}
                       </p>
                     </div>
                   </div>
-                  {screenshotFile && (
+                  {screenshotFiles.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => handleSelectFormScreenshot(null)}
+                      onClick={clearFormScreenshots}
                       className="text-xs font-semibold text-rose-700 hover:underline"
                     >
-                      Remove
+                      Clear All
                     </button>
                   )}
                 </div>
@@ -1831,29 +1916,48 @@ export function CollectorClient({
                 <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
                   <ImagePlus className="w-4 h-4 text-teal-700" />
                   <span>
-                    {screenshotFile
-                      ? `${screenshotFile.name} (${Math.max(1, Math.round(screenshotFile.size / 1024))} KB)`
-                      : "Upload Payment Screenshot (Required)"}
+                    {screenshotFiles.length > 0
+                      ? "Add More Payment Screenshots (up to 10)"
+                      : "Select Payment Screenshot(s) (Required)"}
                   </span>
                   <input
                     type="file"
+                    multiple
                     accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
                     className="sr-only"
                     onChange={(e) => {
-                      const f = e.target.files?.[0] ?? null;
-                      handleSelectFormScreenshot(f);
+                      handleAddFormScreenshots(e.target.files);
+                      e.target.value = "";
                     }}
                   />
                 </label>
 
-                {screenshotPreviewUrl && (
-                  <div className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={screenshotPreviewUrl}
-                      alt="Selected payment screenshot preview"
-                      className="max-h-52 w-full object-contain rounded-lg"
-                    />
+                {screenshotFiles.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {screenshotFiles.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 space-y-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFormScreenshot(item.id)}
+                          aria-label={`Remove screenshot ${item.file.name}`}
+                          className="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.previewUrl}
+                          alt={`Selected screenshot ${idx + 1}`}
+                          className="h-28 w-full object-cover rounded-lg bg-slate-50"
+                        />
+                        <p className="truncate px-1 text-[10px] font-medium text-slate-600">
+                          #{idx + 1} • {item.file.name} ({Math.max(1, Math.round(item.file.size / 1024))} KB)
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1872,14 +1976,14 @@ export function CollectorClient({
               disabled={
                 submitting ||
                 computedAllocations.totalEnteringPaise <= 0 ||
-                (supportsPaymentScreenshot(paymentMode) && !screenshotFile)
+                (supportsPaymentScreenshot(paymentMode) && screenshotFiles.length === 0)
               }
               className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-base flex items-center justify-center gap-2 transition"
             >
               <IndianRupee className="w-5 h-5" />
               {submitting
                 ? "Recording..."
-                : supportsPaymentScreenshot(paymentMode) && !screenshotFile
+                : supportsPaymentScreenshot(paymentMode) && screenshotFiles.length === 0
                   ? `Upload ${paymentMode.replace(/_/g, " ").toUpperCase()} Screenshot to Record`
                   : `Record Payment (${formatINR(computedAllocations.totalEnteringPaise)}) & Generate Receipt`}
             </button>
@@ -1925,8 +2029,9 @@ export function CollectorClient({
                   <span className="text-base font-bold text-slate-900 mr-1 tabular-nums">
                     {formatINR(c.amount_paise)}
                   </span>
-                  {supportsPaymentScreenshot(c.payment_mode) &&
-                    (c.screenshot ? (
+                  {supportsPaymentScreenshot(c.payment_mode) && (() => {
+                    const items = getRowScreenshots(c);
+                    return items.length > 0 ? (
                       <button
                         type="button"
                         onClick={() =>
@@ -1934,21 +2039,22 @@ export function CollectorClient({
                             collectionId: c.id,
                             receiptNumber: c.receipt_number,
                             paymentMode: c.payment_mode,
-                            meta: c.screenshot,
+                            items,
+                            activeIndex: 0,
                             version: Date.now(),
                           })
                         }
                         className="px-2.5 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-teal-800 text-xs font-semibold hover:bg-teal-100 flex items-center gap-1"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        Screenshot
+                        {items.length > 1 ? `Screenshots (${items.length})` : "Screenshot"}
                       </button>
                     ) : (
                       <button
                         type="button"
                         disabled={uploadingCollectionId === c.id}
                         onClick={() => {
-                          setQuickUploadTargetId(c.id);
+                          setQuickUploadTarget({ collectionId: c.id });
                           quickUploadInputRef.current?.click();
                         }}
                         className="px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 flex items-center gap-1 disabled:opacity-50"
@@ -1956,7 +2062,8 @@ export function CollectorClient({
                         <Upload className="w-3.5 h-3.5" />
                         {uploadingCollectionId === c.id ? "Uploading..." : "Add Proof"}
                       </button>
-                    ))}
+                    );
+                  })()}
                   <button
                     type="button"
                     onClick={() => shareOrDownloadReceiptPng(c.id, c.receipt_number, "share")}
@@ -1999,85 +2106,143 @@ export function CollectorClient({
         </>
       )}
 
-      {/* Hidden file picker for quick Add Proof / Replace on any UPI/Bank/Cheque receipt */}
+      {/* Hidden multi-file picker for Add More / Replace on any UPI/Bank/Cheque receipt */}
       <input
         ref={quickUploadInputRef}
         type="file"
+        multiple={!quickUploadTarget?.replaceId}
         accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif"
         className="hidden"
         onChange={async (e) => {
-          const f = e.target.files?.[0];
-          const targetId = quickUploadTargetId;
+          const picked = e.target.files ? Array.from(e.target.files) : [];
+          const target = quickUploadTarget;
           e.target.value = "";
-          if (!f || !targetId) return;
-          const out = await uploadScreenshotForCollection(targetId, f);
+          if (picked.length === 0 || !target) return;
+          const out = await uploadScreenshotsForCollection(
+            target.collectionId,
+            target.replaceId ? [picked[0]] : picked,
+            target.replaceId
+          );
           if (!out.ok) {
             setError(out.error ?? "Failed to upload payment screenshot");
           }
         }}
       />
 
-      {viewingScreenshot && (
-        <Modal
-          title={`Payment Screenshot — ${viewingScreenshot.receiptNumber}`}
-          subtitle={`${viewingScreenshot.paymentMode.replace(/_/g, " ").toUpperCase()}${
-            viewingScreenshot.meta
-              ? ` • ${viewingScreenshot.meta.fileName} (${Math.max(
-                  1,
-                  Math.round(viewingScreenshot.meta.sizeBytes / 1024)
-                )} KB)`
-              : ""
-          }`}
-          onClose={() => setViewingScreenshot(null)}
-          maxWidth="max-w-xl"
-        >
-          <div className="space-y-4">
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center min-h-[220px]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`/api/collections/${viewingScreenshot.collectionId}/screenshot?v=${viewingScreenshot.version}`}
-                alt={`Payment proof for ${viewingScreenshot.receiptNumber}`}
-                className="max-h-[60vh] w-full object-contain rounded-lg"
-              />
-            </div>
+      {viewingScreenshot && (() => {
+        const activeItem =
+          viewingScreenshot.items[viewingScreenshot.activeIndex] ??
+          viewingScreenshot.items[0];
+        if (!activeItem) return null;
+        const imgUrl = `/api/collections/${viewingScreenshot.collectionId}/screenshot?screenshotId=${encodeURIComponent(activeItem.id)}&v=${viewingScreenshot.version}`;
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={`/api/collections/${viewingScreenshot.collectionId}/screenshot?download=1`}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download
-                </a>
-                <button
-                  type="button"
-                  disabled={uploadingCollectionId === viewingScreenshot.collectionId}
-                  onClick={() => {
-                    setQuickUploadTargetId(viewingScreenshot.collectionId);
-                    quickUploadInputRef.current?.click();
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploadingCollectionId === viewingScreenshot.collectionId
-                    ? "Replacing..."
-                    : "Replace"}
-                </button>
+        return (
+          <Modal
+            title={`Payment Screenshots — ${viewingScreenshot.receiptNumber} (${viewingScreenshot.activeIndex + 1} of ${viewingScreenshot.items.length})`}
+            subtitle={`${viewingScreenshot.paymentMode.replace(/_/g, " ").toUpperCase()} • ${activeItem.fileName} (${Math.max(
+              1,
+              Math.round(activeItem.sizeBytes / 1024)
+            )} KB)`}
+            onClose={() => setViewingScreenshot(null)}
+            maxWidth="max-w-2xl"
+          >
+            <div className="space-y-4">
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center min-h-[240px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imgUrl}
+                  alt={`Payment proof for ${viewingScreenshot.receiptNumber}`}
+                  className="max-h-[55vh] w-full object-contain rounded-lg"
+                />
               </div>
-              <button
-                type="button"
-                disabled={deletingScreenshot}
-                onClick={() => handleDeleteScreenshot(viewingScreenshot.collectionId)}
-                className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                {deletingScreenshot ? "Deleting..." : "Delete"}
-              </button>
+
+              {viewingScreenshot.items.length > 1 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {viewingScreenshot.items.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() =>
+                        setViewingScreenshot((prev) =>
+                          prev ? { ...prev, activeIndex: idx } : prev
+                        )
+                      }
+                      className={`shrink-0 overflow-hidden rounded-lg border-2 p-0.5 transition-all ${
+                        idx === viewingScreenshot.activeIndex
+                          ? "border-teal-600 ring-2 ring-teal-200"
+                          : "border-slate-200 opacity-75 hover:opacity-100"
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/api/collections/${viewingScreenshot.collectionId}/screenshot?screenshotId=${encodeURIComponent(item.id)}&v=${viewingScreenshot.version}`}
+                        alt={item.fileName}
+                        className="h-14 w-14 object-cover rounded"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`${imgUrl}&download=1`}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download
+                  </a>
+                  <button
+                    type="button"
+                    disabled={uploadingCollectionId === viewingScreenshot.collectionId}
+                    onClick={() => {
+                      setQuickUploadTarget({
+                        collectionId: viewingScreenshot.collectionId,
+                        replaceId: activeItem.id,
+                      });
+                      quickUploadInputRef.current?.click();
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Replace This
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingCollectionId === viewingScreenshot.collectionId}
+                    onClick={() => {
+                      setQuickUploadTarget({
+                        collectionId: viewingScreenshot.collectionId,
+                      });
+                      quickUploadInputRef.current?.click();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {uploadingCollectionId === viewingScreenshot.collectionId
+                      ? "Uploading..."
+                      : "Add More"}
+                  </button>
+                </div>
+                {viewingScreenshot.items.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={deletingScreenshot}
+                    onClick={() =>
+                      handleDeleteScreenshot(viewingScreenshot.collectionId, activeItem.id)
+                    }
+                    className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {deletingScreenshot ? "Deleting..." : "Remove This"}
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </Modal>
-      )}
+          </Modal>
+        );
+      })()}
 
       {reversingId && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">

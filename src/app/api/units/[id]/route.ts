@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireApiAuth } from "@/lib/auth";
 import {
   isScreenshotDbConfigured,
-  listScreenshotMetadataByCollectionIds,
+  listScreenshotsMapByCollectionIds,
 } from "@/lib/db/screenshotDb";
 import { normalizeWhatsAppNumber } from "@/lib/whatsapp";
 
@@ -58,14 +58,14 @@ export async function GET(
   }
 
   const cols = collections ?? [];
-  let screenshotMap: Record<string, unknown> = {};
+  let screenshotsMap: Record<string, unknown[]> = {};
   if (isScreenshotDbConfigured() && cols.length > 0) {
     try {
-      screenshotMap = await listScreenshotMetadataByCollectionIds(
+      screenshotsMap = await listScreenshotsMapByCollectionIds(
         cols.map((c) => c.id)
       );
     } catch {
-      screenshotMap = {};
+      screenshotsMap = {};
     }
   }
 
@@ -73,10 +73,14 @@ export async function GET(
     unit,
     bills: bills ?? [],
     openingBalances: openingBalances ?? [],
-    collections: cols.map((c) => ({
-      ...c,
-      screenshot: screenshotMap[c.id] ?? null,
-    })),
+    collections: cols.map((c) => {
+      const list = screenshotsMap[c.id] ?? [];
+      return {
+        ...c,
+        screenshot: list[0] ?? null,
+        screenshots: list,
+      };
+    }),
   });
 }
 
