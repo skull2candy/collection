@@ -388,3 +388,100 @@ export async function deletePaymentScreenshot(
       );
   return rows.length > 0;
 }
+
+export interface ScreenshotStorageStats {
+  configured: boolean;
+  databaseBytes: number;
+  tableAndIndexesBytes: number;
+  tableBytes: number;
+  indexBytes: number;
+  rawImagesBytes: number;
+  totalCount: number;
+  byMode: Array<{
+    paymentMode: string;
+    count: number;
+    rawBytes: number;
+  }>;
+  largestFiles: PaymentScreenshotMeta[];
+}
+
+export async function getScreenshotStorageStats(
+  executor?: SqlExecutor
+): Promise<ScreenshotStorageStats> {
+  if (!executor && !isScreenshotDbConfigured()) {
+    return {
+      configured: false,
+      databaseBytes: 0,
+      tableAndIndexesBytes: 0,
+      tableBytes: 0,
+      indexBytes: 0,
+      rawImagesBytes: 0,
+      totalCount: 0,
+      byMode: [],
+      largestFiles: [],
+    };
+  }
+
+  const db = executor ?? (await getPoolAndEnsureSchema());
+
+  const [summaryRes, modesRes, largestRes] = await Promise.all([
+    db.query(`
+      SELECT
+        COUNT(*)::int AS total_count,
+        COALESCE(SUM(size_bytes), 0)::bigint AS raw_bytes,
+        pg_total_relation_size('payment_screenshots')::bigint AS table_and_indexes_bytes,
+        pg_relation_size('payment_screenshots')::bigint AS table_bytes,
+        pg_database_size(current_database())::bigint AS database_bytes
+      FROM payment_screenshots
+    `),
+    db.query(`
+      SELECT
+        payment_mode,
+        COUNT(*)::int AS count,
+        COALESCE(SUM(size_bytes), 0)::bigint AS raw_bytes
+      FROM payment_screenshots
+      GROUP BY payment_mode
+      ORDER BY raw_bytes DESC
+    `),
+    db.query(`
+      SELECT
+        id, collection_id, receipt_number, payment_mode, file_name,
+        mime_type, size_bytes, uploaded_by_name, created_at, updated_at
+      FROM payment_screenshots
+      ORDER BY size_bytes DESC, created_at DESC
+      LIMIT 30
+    `),
+  ]);
+
+  const s = summaryRes.rows[0] ?? {};
+  const tableAndIndexesBytes = Number(s.table_and_indexes_bytes ?? 0);
+  const tableBytes = Number(s.table_bytes ?? 0);
+
+  return {
+    configured: true,
+    databaseBytes: Number(s.database_bytes ?? 0),
+    tableAndIndexesBytes,
+    tableBytes,
+    indexBytes: Math.max(0, tableAndIndexesBytes - tableBytes),
+    rawImagesBytes: Number(s.raw_bytes ?? 0),
+    totalCount: Number(s.total_count ?? 0),
+    byMode: modesRes.rows.map((r) => ({
+      paymentMode: String(r.payment_mode),
+      count: Number(r.count ?? 0),
+      rawBytes: Number(r.raw_bytes ?? 0),
+    })),
+    largestFiles: largestRes.rows.map(mapRowToMeta),
+  };
+}
+
+export async function adminDeleteScreenshotById(
+  screenshotId: string,
+  executor?: SqlExecutor
+): Promise<boolean> {
+  const db = executor ?? (await getPoolAndEnsureSchema());
+  const { rows } = await db.query(
+    `DELETE FROM payment_screenshots WHERE id = $1 RETURNING id`,
+    [screenshotId]
+  );
+  return rows.length > 0;
+}

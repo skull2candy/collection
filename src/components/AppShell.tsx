@@ -9,6 +9,7 @@ import {
   ChevronRight,
   FileSpreadsheet,
   Files,
+  HardDrive,
   IndianRupee,
   LogOut,
   Menu,
@@ -98,6 +99,14 @@ export function AppShell({ profile, children }: AppShellProps) {
       shortLabel: "Users",
       group: "Admin",
       icon: ShieldCheck,
+      show: isAdmin,
+    },
+    {
+      href: "/admin/storage",
+      label: "Space Management",
+      shortLabel: "Space",
+      group: "Admin",
+      icon: HardDrive,
       show: isAdmin,
     },
   ];

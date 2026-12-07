@@ -31,6 +31,7 @@ async function setupPgWithMigrations() {
   const m5 = readFileSync(path.resolve("supabase/migrations/0005_electricity_free_units_slab.sql"), "utf8");
   const m6 = readFileSync(path.resolve("supabase/migrations/0006_edit_bill.sql"), "utf8");
   const m7 = readFileSync(path.resolve("supabase/migrations/0007_seed_b_square.sql"), "utf8");
+  const m8 = readFileSync(path.resolve("supabase/migrations/0008_admin_storage_stats.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
@@ -39,6 +40,7 @@ async function setupPgWithMigrations() {
   await db.exec(m5);
   await db.exec(m6);
   await db.exec(m7);
+  await db.exec(m8);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -402,5 +404,19 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
     );
     expect(editLogs.rows.length).toBe(1);
     expect(editLogs.rows[0].reason).toBe("Corrected reading to 1280");
+
+    // 16. Test get_admin_database_storage_stats RPC
+    const storageStats = await db.query<{
+      stats: {
+        databaseBytes: number;
+        tables: Array<{ tableName: string; totalBytes: number }>;
+      };
+    }>(`SELECT public.get_admin_database_storage_stats() AS stats`);
+    expect(Number(storageStats.rows[0].stats.databaseBytes)).toBeGreaterThan(0);
+    const billsStat = storageStats.rows[0].stats.tables.find(
+      (t) => t.tableName === "bills"
+    );
+    expect(billsStat).toBeDefined();
+    expect(Number(billsStat?.totalBytes)).toBeGreaterThan(0);
   });
 });

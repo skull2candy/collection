@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   PAYMENT_SCREENSHOTS_DDL,
   type SqlExecutor,
+  adminDeleteScreenshotById,
   deletePaymentScreenshot,
   getPaymentScreenshot,
+  getScreenshotStorageStats,
   insertPaymentScreenshots,
   listScreenshotsForCollection,
   listScreenshotsMapByCollectionIds,
@@ -117,5 +119,22 @@ describe("Payment Screenshot Database Storage", () => {
     const remaining = await listScreenshotsForCollection(upiId, executor);
     expect(remaining).toHaveLength(1);
     expect(remaining[0].id).toBe(secondId);
+
+    // Inspect storage statistics across screenshots (1 UPI + 1 Bank Transfer) & admin delete cleanup
+    const statsBeforeDelete = await getScreenshotStorageStats(executor);
+    expect(statsBeforeDelete.configured).toBe(true);
+    expect(statsBeforeDelete.databaseBytes).toBeGreaterThan(0);
+    expect(statsBeforeDelete.totalCount).toBe(2);
+    expect(statsBeforeDelete.rawImagesBytes).toBe(replacementJpg.length + samplePng1.length);
+    expect(statsBeforeDelete.byMode).toHaveLength(2);
+    expect(statsBeforeDelete.largestFiles).toHaveLength(2);
+    // Largest file first: bank_transfer (12 bytes) before upi replacementJpg (7 bytes)
+    expect(statsBeforeDelete.largestFiles[0].paymentMode).toBe("bank_transfer");
+
+    const adminDeleted = await adminDeleteScreenshotById(secondId, executor);
+    expect(adminDeleted).toBe(true);
+    const statsAfterDelete = await getScreenshotStorageStats(executor);
+    expect(statsAfterDelete.totalCount).toBe(1);
+    expect(statsAfterDelete.rawImagesBytes).toBe(samplePng1.length);
   });
 });
