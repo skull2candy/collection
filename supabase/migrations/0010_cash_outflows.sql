@@ -177,3 +177,15 @@ BEGIN
   WHERE id = p_entry_id;
 END;
 $$;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    GRANT SELECT, INSERT, UPDATE ON public.cash_outflows TO authenticated, service_role;
+    GRANT USAGE, SELECT ON SEQUENCE public.cash_outflow_seq TO authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION public.record_cash_outflow(text, text, date, bigint, uuid, text, text, text, text, uuid, text) TO authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION public.reverse_cash_outflow(uuid, uuid, text) TO authenticated, service_role;
+  END IF;
+END $$;
+
+NOTIFY pgrst, 'reload schema';

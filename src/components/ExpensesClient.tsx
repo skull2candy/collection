@@ -8,6 +8,7 @@ import {
   Banknote,
   Building2,
   CheckCircle2,
+  Copy,
   HandCoins,
   Info,
   Receipt,
@@ -49,6 +50,139 @@ const HANDOVER_CATEGORIES = [
   "Manager Handover",
   "Other Handover",
 ];
+
+const CASH_OUTFLOWS_SETUP_SQL = `-- Isolated Cash Book & Outflows (Expenses & Cash Handovers)
+CREATE SEQUENCE IF NOT EXISTS public.cash_outflow_seq START 1;
+
+CREATE TABLE IF NOT EXISTS public.cash_outflows (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  idempotency_key text UNIQUE,
+  entry_number text UNIQUE NOT NULL,
+  entry_type text NOT NULL CHECK (entry_type IN ('expense', 'handover')),
+  entry_date date NOT NULL DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date),
+  amount_paise bigint NOT NULL CHECK (amount_paise > 0),
+  building_id uuid REFERENCES public.buildings(id) ON DELETE SET NULL,
+  category text NOT NULL,
+  title text NOT NULL,
+  recipient_name text,
+  notes text,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'void')),
+  recorded_by uuid REFERENCES public.profiles(id),
+  recorded_by_name text NOT NULL,
+  voided_at timestamptz,
+  voided_by uuid REFERENCES public.profiles(id),
+  void_reason text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cash_outflows_status_date ON public.cash_outflows (status, entry_date DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cash_outflows_type_status ON public.cash_outflows (entry_type, status);
+CREATE INDEX IF NOT EXISTS idx_cash_outflows_building ON public.cash_outflows (building_id);
+
+ALTER TABLE public.cash_outflows ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS cash_outflows_select ON public.cash_outflows;
+CREATE POLICY cash_outflows_select ON public.cash_outflows FOR SELECT USING (is_staff());
+DROP POLICY IF EXISTS cash_outflows_insert ON public.cash_outflows;
+CREATE POLICY cash_outflows_insert ON public.cash_outflows FOR INSERT WITH CHECK (is_staff());
+DROP POLICY IF EXISTS cash_outflows_update ON public.cash_outflows;
+CREATE POLICY cash_outflows_update ON public.cash_outflows FOR UPDATE USING (is_billing_or_admin()) WITH CHECK (is_billing_or_admin());
+
+CREATE OR REPLACE FUNCTION public.record_cash_outflow(
+  p_idempotency_key text,
+  p_entry_type text,
+  p_entry_date date,
+  p_amount_paise bigint,
+  p_building_id uuid,
+  p_category text,
+  p_title text,
+  p_recipient_name text,
+  p_notes text,
+  p_actor_id uuid,
+  p_actor_name text
+)
+RETURNS TABLE (entry_id uuid, entry_number text, already_existed boolean)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_existing public.cash_outflows%ROWTYPE;
+  v_new_id uuid;
+  v_new_number text;
+  v_date date;
+  v_prefix text;
+BEGIN
+  IF p_entry_type NOT IN ('expense', 'handover') THEN
+    RAISE EXCEPTION 'Invalid entry type: %. Must be expense or handover.', p_entry_type;
+  END IF;
+  IF p_amount_paise IS NULL OR p_amount_paise <= 0 THEN
+    RAISE EXCEPTION 'Amount must be greater than zero.';
+  END IF;
+  IF p_title IS NULL OR length(trim(p_title)) = 0 THEN
+    RAISE EXCEPTION 'Description / title is required.';
+  END IF;
+  IF p_idempotency_key IS NOT NULL AND length(trim(p_idempotency_key)) > 0 THEN
+    SELECT * INTO v_existing FROM public.cash_outflows WHERE idempotency_key = trim(p_idempotency_key);
+    IF FOUND THEN
+      RETURN QUERY SELECT v_existing.id, v_existing.entry_number, true;
+      RETURN;
+    END IF;
+  END IF;
+  v_date := COALESCE(p_entry_date, (now() AT TIME ZONE 'Asia/Kolkata')::date);
+  v_prefix := CASE WHEN p_entry_type = 'handover' THEN 'HND' ELSE 'EXP' END;
+  v_new_number := v_prefix || '-' || to_char(v_date, 'YYYYMM') || '-' || lpad(nextval('public.cash_outflow_seq')::text, 4, '0');
+  INSERT INTO public.cash_outflows (
+    idempotency_key, entry_number, entry_type, entry_date, amount_paise, building_id, category, title, recipient_name, notes, recorded_by, recorded_by_name
+  )
+  VALUES (
+    NULLIF(trim(COALESCE(p_idempotency_key, '')), ''), v_new_number, p_entry_type, v_date, p_amount_paise, p_building_id,
+    COALESCE(NULLIF(trim(p_category), ''), CASE WHEN p_entry_type = 'handover' THEN 'Cash Handover' ELSE 'General Expense' END),
+    trim(p_title), NULLIF(trim(COALESCE(p_recipient_name, '')), ''), NULLIF(trim(COALESCE(p_notes, '')), ''),
+    p_actor_id, COALESCE(NULLIF(trim(p_actor_name), ''), 'Staff')
+  )
+  RETURNING id INTO v_new_id;
+  RETURN QUERY SELECT v_new_id, v_new_number, false;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.reverse_cash_outflow(
+  p_entry_id uuid,
+  p_actor_id uuid,
+  p_reason text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_entry public.cash_outflows%ROWTYPE;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles WHERE id = p_actor_id AND is_active = true AND role IN ('admin', 'billing_staff')
+  ) THEN
+    RAISE EXCEPTION 'Only admin or billing staff can void a cash book entry.';
+  END IF;
+  IF p_reason IS NULL OR length(trim(p_reason)) < 3 THEN
+    RAISE EXCEPTION 'Please provide a reason (minimum 3 characters).';
+  END IF;
+  SELECT * INTO v_entry FROM public.cash_outflows WHERE id = p_entry_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Cash book entry not found.';
+  END IF;
+  IF v_entry.status = 'void' THEN
+    RETURN;
+  END IF;
+  UPDATE public.cash_outflows SET status = 'void', voided_at = now(), voided_by = p_actor_id, void_reason = trim(p_reason) WHERE id = p_entry_id;
+END;
+$$;
+
+GRANT SELECT, INSERT, UPDATE ON public.cash_outflows TO authenticated, service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.cash_outflow_seq TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.record_cash_outflow(text, text, date, bigint, uuid, text, text, text, text, uuid, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.reverse_cash_outflow(uuid, uuid, text) TO authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';`;
 
 function generateIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -93,6 +227,20 @@ export function ExpensesClient({
   const [reverseReason, setReverseReason] = useState<string>("");
   const [reversingBusy, setReversingBusy] = useState(false);
 
+  // Supabase SQL setup modal
+  const [showSetupModal, setShowSetupModal] = useState(false);
+  const [copiedSql, setCopiedSql] = useState(false);
+
+  async function handleCopySql() {
+    try {
+      await navigator.clipboard.writeText(CASH_OUTFLOWS_SETUP_SQL);
+      setCopiedSql(true);
+      setTimeout(() => setCopiedSql(false), 3000);
+    } catch {
+      setCopiedSql(false);
+    }
+  }
+
   function switchEntryType(nextType: CashOutflowType) {
     setEntryType(nextType);
     setCategory(
@@ -133,11 +281,10 @@ export function ExpensesClient({
   const projectedBalancePaise =
     overview.summary.availableCashBalancePaise - parsedAmountPaise;
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitOutflowRequest(): Promise<boolean> {
     if (parsedAmountPaise <= 0) {
       setError("Enter a valid positive INR amount.");
-      return;
+      return false;
     }
     if (!title.trim()) {
       setError(
@@ -145,7 +292,7 @@ export function ExpensesClient({
           ? "Enter a brief description for this cash handover."
           : "Enter what this expense was for."
       );
-      return;
+      return false;
     }
     setSubmitting(true);
     setError(null);
@@ -172,12 +319,22 @@ export function ExpensesClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Failed to save entry");
-        return;
+        const msg = String(data.error || "Failed to save entry");
+        if (
+          msg.includes("0010_cash_outflows") ||
+          msg.includes("cash_outflows") ||
+          msg.includes("record_cash_outflow") ||
+          msg.includes("schema cache")
+        ) {
+          setShowSetupModal(true);
+        }
+        setError(msg);
+        return false;
       }
       if (data.overview) {
         setOverview(data.overview);
       }
+      setShowSetupModal(false);
       setSuccessNotice(
         `${entryType === "handover" ? "Cash Handover" : "Expense"} ${data.entryNumber} saved (${formatINR(parsedAmountPaise)} deducted from Cash Main Balance).`
       );
@@ -186,11 +343,18 @@ export function ExpensesClient({
       setRecipientName("");
       setNotes("");
       setIdempotencyKey("");
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
+      return false;
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitOutflowRequest();
   }
 
   async function handleConfirmReverse(e: React.FormEvent) {
@@ -289,18 +453,28 @@ export function ExpensesClient({
       />
 
       {overview.schemaMissing && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <div>
-            <p className="font-bold">Cash Book migration needed on Supabase</p>
-            <p className="mt-0.5 text-amber-800">
-              Run{" "}
-              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono">
-                supabase/migrations/0010_cash_outflows.sql
-              </code>{" "}
-              inside Supabase SQL Editor to enable saving Expenses &amp; Cash Handovers. Your live Cash Collected inflow is already displayed below.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <p className="font-bold">One-time Supabase SQL setup required</p>
+              <p className="mt-0.5 text-amber-800">
+                Run{" "}
+                <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono">
+                  supabase/migrations/0010_cash_outflows.sql
+                </code>{" "}
+                inside Supabase SQL Editor to create the Cash Outflows table.
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowSetupModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 py-2 text-xs font-bold text-white shadow-xs"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Copy Setup SQL
+          </button>
         </div>
       )}
 
@@ -612,9 +786,22 @@ export function ExpensesClient({
               </div>
             </div>
 
+            {overview.schemaMissing && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                <span>Supabase table not created yet.</span>
+                <button
+                  type="button"
+                  onClick={() => setShowSetupModal(true)}
+                  className="shrink-0 font-bold text-amber-800 underline hover:text-amber-950"
+                >
+                  Copy SQL
+                </button>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={submitting || overview.schemaMissing}
+              disabled={submitting}
               className={`w-full py-3 rounded-xl font-bold text-sm text-white shadow-sm transition-all disabled:opacity-50 ${
                 entryType === "handover"
                   ? "bg-indigo-600 hover:bg-indigo-700"
@@ -850,6 +1037,46 @@ export function ExpensesClient({
           </SectionCard>
         </div>
       </div>
+
+      {/* Supabase SQL Setup Modal */}
+      {showSetupModal && (
+        <Modal
+          title="One-Time Supabase Cash Book Setup"
+          subtitle="Run this SQL once in Supabase Dashboard → SQL Editor → Run"
+          onClose={() => setShowSetupModal(false)}
+          maxWidth="max-w-2xl"
+        >
+          <div className="space-y-4 text-xs sm:text-sm">
+            <p className="text-slate-600">
+              Your <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">cash_outflows</code> table is not in Supabase yet. Click <strong>Copy SQL</strong> below, paste it into your Supabase SQL Editor, click <strong>Run</strong>, and then click <strong>Save Entry Now</strong> below.
+            </p>
+            <pre className="max-h-60 overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-3.5 font-mono text-[11px] leading-relaxed text-emerald-300">
+              {CASH_OUTFLOWS_SETUP_SQL}
+            </pre>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCopySql}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                <Copy className="w-3.5 h-3.5 text-teal-700" />
+                {copiedSql ? "Copied SQL!" : "Copy SQL"}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={async () => {
+                  const ok = await submitOutflowRequest();
+                  if (!ok) await handleRefresh();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+              >
+                {submitting ? "Checking & Saving..." : "I've Run the SQL — Save Entry Now"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Void / Reverse Modal */}
       {reversingEntry && (
