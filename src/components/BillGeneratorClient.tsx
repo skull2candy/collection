@@ -274,16 +274,43 @@ export function BillGeneratorClient({
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
               Fast Bill Issuance
             </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
-              Generate Bill Immediately
-            </h1>
+            <h2 className="font-display text-xl font-extrabold tracking-tight text-slate-900 mt-0.5">
+              Select Unit &amp; Meter Reading
+            </h2>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Select building, unit, enter reading (if applicable), and generate shareable PNG / A4 PDF.
+              Choose property &amp; unit, enter reading (if applicable), and issue a shareable PNG / A4 PDF bill.
             </p>
           </div>
-          <span className="px-3 py-1 rounded-full border border-teal-200 bg-teal-50 text-teal-700 text-xs font-semibold">
-            IST
+          <span className="px-3 py-1 rounded-full border border-teal-200 bg-teal-50 text-teal-800 text-xs font-bold">
+            IST • Live Preview
           </span>
+        </div>
+
+        {/* One-tap Building Selector Strip */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          {buildings.map((b) => {
+            const active = activeBuildingId === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  const nextFirstUnit = units.find((u) => u.building_id === b.id);
+                  setBuildingId(b.id);
+                  setUnitId(nextFirstUnit?.id ?? "");
+                  setCurrentReadingInput("");
+                  setMeterResetConfirmed(false);
+                }}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  active
+                    ? "bg-teal-700 text-white shadow-xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                }`}
+              >
+                {b.name}
+              </button>
+            );
+          })}
         </div>
 
         {error && (
@@ -496,20 +523,26 @@ export function BillGeneratorClient({
 
       {/* Live Calculation Preview Card */}
       {draft && selectedUnit && (
-        <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-6 shadow-md space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-sky-300">
-              Live Bill Summary — {selectedUnit.building.name} • {selectedUnit.unit_number}
-            </h2>
-            <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-200">
+        <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 text-white p-5 sm:p-6 shadow-xl space-y-4">
+          <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-500/15 blur-3xl" />
+          <div className="relative flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-teal-300">
+                Live Bill Summary
+              </p>
+              <h2 className="font-display text-lg font-extrabold tracking-tight text-white mt-0.5">
+                {selectedUnit.building.name} • {selectedUnit.unit_number}
+              </h2>
+            </div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-teal-500/15 border border-teal-400/30 text-teal-200">
               {draft.classification.replace(/_/g, " ")}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-            <div className="bg-slate-800/70 rounded-xl p-3">
-              <p className="text-xs text-slate-400">Units Consumed</p>
-              <p className="text-lg font-bold mt-0.5">
+          <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+              <p className="text-[11px] text-slate-400 font-medium">Units Consumed</p>
+              <p className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
                 {draft.unitsConsumed !== null ? draft.unitsConsumed : "—"}
               </p>
               {draft.freeUnitsApplied > 0 && (
@@ -518,21 +551,21 @@ export function BillGeneratorClient({
                 </p>
               )}
             </div>
-            <div className="bg-slate-800/70 rounded-xl p-3">
-              <p className="text-xs text-slate-400">Electricity</p>
-              <p className="text-lg font-bold mt-0.5">
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+              <p className="text-[11px] text-slate-400 font-medium">Electricity</p>
+              <p className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
                 {formatINR(draft.electricityAmountPaise)}
               </p>
             </div>
-            <div className="bg-slate-800/70 rounded-xl p-3">
-              <p className="text-xs text-slate-400">Maintenance</p>
-              <p className="text-lg font-bold mt-0.5">
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+              <p className="text-[11px] text-slate-400 font-medium">Maintenance</p>
+              <p className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
                 {formatINR(draft.maintenanceAmountPaise)}
               </p>
             </div>
-            <div className="bg-sky-600/30 border border-sky-400/40 rounded-xl p-3">
-              <p className="text-xs text-sky-200">Current Bill Total</p>
-              <p className="text-xl font-extrabold mt-0.5 text-white">
+            <div className="bg-teal-500/20 border border-teal-400/40 rounded-2xl p-3.5">
+              <p className="text-[11px] text-teal-200 font-semibold">Current Bill Total</p>
+              <p className="font-display text-xl font-extrabold mt-0.5 text-white tabular-nums">
                 {formatINR(draft.totalCurrentPaise)}
               </p>
             </div>
@@ -553,7 +586,7 @@ export function BillGeneratorClient({
           <button
             type="submit"
             disabled={submitting || (needsMeterReading && parsedCurrentReading === null)}
-            className="w-full py-3.5 rounded-xl bg-teal-500 hover:bg-teal-400 disabled:opacity-50 text-slate-950 font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-xs"
+            className="relative w-full py-3.5 rounded-xl bg-gradient-to-r from-teal-400 to-emerald-400 hover:from-teal-300 hover:to-emerald-300 active:scale-[0.99] disabled:opacity-50 text-slate-950 font-bold text-base transition-all flex items-center justify-center gap-2 shadow-md"
           >
             {submitting ? (
               "Generating Bill..."

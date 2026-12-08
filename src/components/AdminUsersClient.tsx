@@ -3,7 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { HardDrive, ShieldCheck, UserPlus } from "lucide-react";
+import { HardDrive, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
+import {
+  PageHeader,
+  SectionCard,
+  StatCard,
+  StatusBadge,
+} from "@/components/ui";
 import type { Profile, UserRole } from "@/types/domain";
 
 export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) {
@@ -50,33 +56,57 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
     if (refreshed.users) setUsers(refreshed.users);
   }
 
+  const activeCount = users.filter((u) => u.is_active).length;
+  const adminCount = users.filter((u) => u.role === "admin").length;
+  const staffCount = users.length - adminCount;
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
-              Access Control
-            </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2 mt-0.5">
-              <ShieldCheck className="w-5 h-5 text-teal-700" />
-              Staff Users &amp; Role Permissions
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Provision staff credentials and adjust Admin, Billing Staff, or Collector permissions.
-            </p>
-          </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Admin • Access Control"
+        title="Staff Users & Role Permissions"
+        description="Provision team credentials and manage Admin, Billing Staff, and Collector workspace access."
+        actions={
           <Link
             href="/admin/storage"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
           >
             <HardDrive className="w-3.5 h-3.5 text-teal-700" />
             Space Management →
           </Link>
-        </div>
+        }
+      />
 
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard
+          label="Total Staff Accounts"
+          value={users.length}
+          hint={`${activeCount} currently active`}
+          icon={<Users className="w-4.5 h-4.5" />}
+          tone="teal"
+        />
+        <StatCard
+          label="Admin Controllers"
+          value={adminCount}
+          hint="Full system & storage access"
+          icon={<ShieldCheck className="w-4.5 h-4.5" />}
+          tone="indigo"
+        />
+        <StatCard
+          label="Billing & Collectors"
+          value={staffCount}
+          hint="Operational billing & collection staff"
+          icon={<UserCheck className="w-4.5 h-4.5" />}
+          tone="emerald"
+        />
+      </div>
+
+      <SectionCard
+        title="Provision New Staff Account"
+        subtitle="Creates Supabase Auth login and assigns operational permissions immediately"
+      >
         {error && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
             {error}
           </div>
         )}
@@ -119,56 +149,60 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+            className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
           >
             <UserPlus className="w-4 h-4" />
-            Add Staff
+            {saving ? "Adding..." : "Add Staff"}
           </button>
         </form>
-      </div>
+      </SectionCard>
 
-      <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-xs">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Email</th>
-              <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {users.map((u) => (
-              <tr key={u.id} className="hover:bg-slate-50/80">
-                <td className="px-4 py-3 font-semibold text-slate-900">{u.full_name}</td>
-                <td className="px-4 py-3 text-slate-600">{u.email}</td>
-                <td className="px-4 py-3">
-                  <select
-                    value={u.role}
-                    onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  >
-                    <option value="admin">Admin</option>
-                    <option value="billing_staff">Billing Staff</option>
-                    <option value="collector">Collector</option>
-                  </select>
-                </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
-                      u.is_active
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : "bg-slate-100 text-slate-600 border-slate-200"
-                    }`}
-                  >
-                    {u.is_active ? "Active" : "Disabled"}
-                  </span>
-                </td>
+      <SectionCard
+        title="Staff Directory"
+        subtitle="Update roles live — changes take effect on the user's next request"
+        noPadding
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[540px] text-xs text-left">
+            <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Staff Member</th>
+                <th className="px-5 py-3">Email</th>
+                <th className="px-5 py-3">Role</th>
+                <th className="px-5 py-3">Status</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => (
+                <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                  <td className="px-5 py-3.5 font-semibold text-slate-900">
+                    {u.full_name}
+                  </td>
+                  <td className="px-5 py-3.5 text-slate-600">{u.email}</td>
+                  <td className="px-5 py-3.5">
+                    <select
+                      value={u.role}
+                      onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    >
+                      <option value="admin">Admin</option>
+                      <option value="billing_staff">Billing Staff</option>
+                      <option value="collector">Collector</option>
+                    </select>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <StatusBadge
+                      label={u.is_active ? "Active" : "Disabled"}
+                      tone={u.is_active ? "emerald" : "slate"}
+                      dot={u.is_active}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
     </div>
   );
 }

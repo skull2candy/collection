@@ -365,42 +365,53 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
         </div>
       )}
 
-      {/* Bill Header & Amounts */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-sky-700">
-              {bill.building?.name} • {bill.bill_number}
-            </p>
-            <h1 className="text-2xl font-bold text-slate-900 mt-0.5">
-              Unit {bill.unit?.unit_number} — {formatPeriodLabel(bill.billing_period)}
-            </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Issued {formatDateIST(bill.issued_at)} • Due{" "}
-              {bill.due_date ? formatDateIST(bill.due_date) : "On Receipt"}
-            </p>
-          </div>
+      {/* Bill Hero & Amounts */}
+      <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm">
+        <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-7 text-white">
+          <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-500/15 blur-3xl" />
+          <div className="relative flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-300">
+                {bill.building?.name} • {bill.bill_number}
+              </p>
+              <h1 className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white mt-1">
+                Unit {bill.unit?.unit_number} — {formatPeriodLabel(bill.billing_period)}
+              </h1>
+              <p className="text-xs text-slate-300 mt-1">
+                Issued {formatDateIST(bill.issued_at)} • Due{" "}
+                {bill.due_date ? formatDateIST(bill.due_date) : "On Receipt"}
+              </p>
+            </div>
 
-          <div className="text-right">
-            <span
-              className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
-                bill.status === "paid"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : bill.status === "needs_review"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-sky-100 text-sky-800"
-              }`}
-            >
-              {bill.status.replace(/_/g, " ")}
-            </span>
-            <p className="text-2xl font-extrabold text-slate-900 mt-2">
-              {formatINR(bill.total_current_paise)}
-            </p>
-            <p className="text-xs text-slate-500">
-              Remaining: <strong className="text-slate-900">{formatINR(totalRem)}</strong>
-            </p>
+            <div className="text-left sm:text-right">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                  bill.status === "paid"
+                    ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/30"
+                    : bill.status === "void"
+                      ? "bg-rose-500/20 text-rose-200 border-rose-400/30"
+                      : bill.status === "needs_review"
+                        ? "bg-amber-500/20 text-amber-200 border-amber-400/30"
+                        : "bg-teal-500/20 text-teal-200 border-teal-400/30"
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {bill.status.replace(/_/g, " ")}
+              </span>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold text-white mt-2 tabular-nums">
+                {formatINR(bill.total_current_paise)}
+              </p>
+              <p className="text-xs text-slate-300 tabular-nums">
+                Remaining:{" "}
+                <strong className={totalRem > 0 ? "text-amber-300" : "text-emerald-300"}>
+                  {formatINR(totalRem)}
+                </strong>
+              </p>
+            </div>
           </div>
         </div>
+
+        <div className="p-4 sm:p-6 space-y-4">
 
         {/* Reading & Breakdown */}
         {(bill.past_reading !== null || bill.current_reading !== null) && (
@@ -457,6 +468,7 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
             <strong>{formatINR(bill.prior_dues_paise)}</strong> (unverified imported balance).
           </div>
         )}
+        </div>
       </div>
 
       {/* Recipient + Regular WhatsApp & PDF Actions */}

@@ -229,9 +229,18 @@ export function UnitsDirectoryClient({
           return (
             <div
               key={u.id}
-              className="rounded-2xl border border-slate-200/90 bg-white p-4.5 shadow-xs hover:border-slate-300 hover:shadow-sm transition-all flex flex-col justify-between gap-3.5"
+              className="group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-4.5 shadow-xs hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
             >
-              <div className="space-y-2.5">
+              <div
+                className={`absolute inset-x-0 top-0 h-1 ${
+                  u.is_vacant
+                    ? "bg-amber-400"
+                    : u.unit_type === "shop"
+                      ? "bg-indigo-500"
+                      : "bg-teal-600"
+                }`}
+              />
+              <div className="space-y-2.5 pt-0.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
@@ -239,7 +248,7 @@ export function UnitsDirectoryClient({
                     </p>
                     <Link
                       href={`/units/${u.id}`}
-                      className="text-lg font-bold text-slate-900 hover:text-teal-700"
+                      className="font-display text-lg font-extrabold text-slate-900 hover:text-teal-700 transition-colors"
                     >
                       {u.unit_number}
                     </Link>

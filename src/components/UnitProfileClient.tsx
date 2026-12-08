@@ -3,7 +3,17 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, MessageCircle, Save, UserPlus } from "lucide-react";
+import {
+  CheckCircle2,
+  FileText,
+  Gauge,
+  IndianRupee,
+  MessageCircle,
+  Save,
+  UserPlus,
+  Wallet,
+} from "lucide-react";
+import { StatCard } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
 import { buildRegularWhatsAppChatUrl, formatDisplayPhone } from "@/lib/whatsapp";
@@ -187,34 +197,95 @@ export function UnitProfileClient({
     router.refresh();
   }
 
+  const totalPendingPaise = bills.reduce((sum, b) => {
+    if (b.status === "void") return sum;
+    const paid =
+      Number(b.maintenance_paid_paise ?? 0) +
+      Number(b.electricity_paid_paise ?? 0) +
+      Number(b.adjustment_paid_paise ?? 0);
+    return sum + Math.max(0, Number(b.total_current_paise ?? 0) - paid);
+  }, 0);
+  const totalCollectedPaise = collections.reduce(
+    (sum, c) => (c.status === "posted" ? sum + Number(c.amount_paise ?? 0) : sum),
+    0
+  );
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-sky-700">
-            {unit.building?.name}
-          </p>
-          <h1 className="text-2xl font-bold text-slate-900">
-            Unit {unit.unit_number} ({unit.unit_type.toUpperCase()})
-          </h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canEditSetup && (
+      {/* Dark Architectural Hero */}
+      <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-7 text-white shadow-xl">
+        <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-teal-500/15 blur-3xl" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {unit.building?.name}
+              </span>
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-200">
+                {unit.unit_type}
+              </span>
+              {unit.is_vacant && (
+                <span className="rounded-full bg-amber-500/20 border border-amber-400/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                  Vacant
+                </span>
+              )}
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Unit {unit.unit_number}
+            </h1>
+            <p className="text-xs text-slate-300">
+              {currentTenant?.contact?.full_name
+                ? `Tenant: ${currentTenant.contact.full_name}`
+                : currentOwner?.contact?.full_name
+                  ? `Owner: ${currentOwner.contact.full_name}`
+                  : "No current resident assigned"}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            {canEditSetup && (
+              <Link
+                href={`/bill?unitId=${unit.id}`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-2.5 text-xs font-bold text-white transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Generate Bill
+              </Link>
+            )}
             <Link
-              href={`/bill?unitId=${unit.id}`}
-              className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold"
+              href={`/collect?buildingId=${unit.building_id}&unitId=${unit.id}`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-sm transition-colors"
             >
-              Generate Bill
+              <IndianRupee className="w-3.5 h-3.5" />
+              Collect Payment
             </Link>
-          )}
-          <Link
-            href={`/collect?buildingId=${unit.building_id}&unitId=${unit.id}`}
-            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-          >
-            Collect Payment
-          </Link>
+          </div>
         </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          label="Pending Bill Balance"
+          value={formatINR(totalPendingPaise)}
+          hint={`${bills.filter((b) => b.status !== "void" && b.status !== "paid").length} unpaid/partial bills`}
+          icon={<IndianRupee className="w-4.5 h-4.5" />}
+          tone={totalPendingPaise > 0 ? "rose" : "emerald"}
+        />
+        <StatCard
+          label="Total Collected"
+          value={formatINR(totalCollectedPaise)}
+          hint={`${collections.filter((c) => c.status === "posted").length} posted receipts`}
+          icon={<Wallet className="w-4.5 h-4.5" />}
+          tone="teal"
+        />
+        <StatCard
+          label="Last Approved Meter"
+          value={unit.last_approved_reading ?? "—"}
+          hint={`Rate ${formatINR(setupRaw?.electricity_rate_paise ?? 0)}/unit • Mode ${billingMode.replace(/_/g, " ")}`}
+          icon={<Gauge className="w-4.5 h-4.5" />}
+          tone="indigo"
+        />
       </div>
 
       {notice && (

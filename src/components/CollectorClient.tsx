@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Modal } from "@/components/ui";
+import { Modal, PageHeader, StatusBadge } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import {
@@ -928,9 +928,21 @@ export function CollectorClient({
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Collections & Ledger"
+        title={
+          activeTab === "pending"
+            ? "Who Needs to Pay"
+            : activeTab === "collect"
+              ? "Collect Payment & Issue Receipt"
+              : "Collected Receipts & Proofs"
+        }
+        description="Track pending unit balances, collect full/partial payments with mandatory screenshots, and export PNG statements."
+      />
+
       {/* Top Tabs: Need to Pay vs Collect Payment vs Collected */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-1.5 grid grid-cols-3 gap-1.5 shadow-xs">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-1.5 grid grid-cols-3 gap-1.5 shadow-xs max-w-3xl">
         <button
           type="button"
           onClick={() => setActiveTab("pending")}
@@ -971,15 +983,15 @@ export function CollectorClient({
 
       {activeTab === "pending" && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-3.5">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
                   Outstanding Dues
                 </p>
-                <h1 className="text-lg font-bold tracking-tight text-slate-900 mt-0.5">
+                <h2 className="font-display text-lg font-extrabold tracking-tight text-slate-900 mt-0.5">
                   Tenants &amp; Owners Who Need to Pay
-                </h1>
+                </h2>
                 <p className="text-xs text-slate-500 tabular-nums mt-0.5">
                   {filteredPending.length} units owing{" "}
                   <strong className="text-slate-900">{formatINR(filteredPendingTotals.total)}</strong>{" "}
@@ -996,7 +1008,7 @@ export function CollectorClient({
                   type="button"
                   disabled={exportingImage !== null}
                   onClick={() => handleExportPendingPng("share")}
-                  className="px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 shadow-xs"
+                  className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 shadow-xs transition-colors"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   {exportingImage === "pending:share" ? "Rendering..." : "Share Pending PNG"}
@@ -1005,7 +1017,7 @@ export function CollectorClient({
                   type="button"
                   disabled={exportingImage !== null}
                   onClick={() => handleExportPendingPng("download")}
-                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {exportingImage === "pending:download" ? "Rendering..." : "Export PNG"}
@@ -1018,26 +1030,45 @@ export function CollectorClient({
               </p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <select
-                value={pendingBuildingFilter}
-                onChange={(e) => setPendingBuildingFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+            {/* Quick Building Filter Strip */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setPendingBuildingFilter("all")}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  pendingBuildingFilter === "all"
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                }`}
               >
-                <option value="all">All Buildings</option>
-                {buildings.map((b) => (
-                  <option key={b.id} value={b.id}>
+                All Buildings
+              </button>
+              {buildings.map((b) => {
+                const active = pendingBuildingFilter === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setPendingBuildingFilter(active ? "all" : b.id)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                      active
+                        ? "bg-teal-700 text-white shadow-xs"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                    }`}
+                  >
                     {b.name}
-                  </option>
-                ))}
-              </select>
+                  </button>
+                );
+              })}
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <select
                 value={pendingRoleFilter}
                 onChange={(e) =>
                   setPendingRoleFilter(e.target.value as "all" | "tenant" | "owner" | "overdue")
                 }
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
               >
                 <option value="all">All Pending Units</option>
                 <option value="tenant">Has Tenant</option>
@@ -1052,14 +1083,14 @@ export function CollectorClient({
                   value={pendingSearch}
                   onChange={(e) => setPendingSearch(e.target.value)}
                   placeholder="Search unit, tenant, owner, phone..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
               </div>
             </div>
           </div>
 
           {filteredPending.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+            <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
               No pending dues match the current filter.
             </div>
           ) : (
@@ -1070,30 +1101,28 @@ export function CollectorClient({
                 return (
                   <div
                     key={item.unitId}
-                    className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs hover:border-slate-300 hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/units/${item.unitId}`}
-                          className="text-base font-bold text-slate-900 hover:text-sky-700"
+                          className="font-display text-base font-extrabold text-slate-900 hover:text-teal-700"
                         >
                           {item.buildingName} • {item.unitNumber}
                         </Link>
                         {item.isOverdue && (
-                          <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold uppercase">
-                            Overdue ({formatDateIST(item.earliestDueDate)})
-                          </span>
+                          <StatusBadge
+                            label={`Overdue (${formatDateIST(item.earliestDueDate)})`}
+                            tone="rose"
+                            dot
+                          />
                         )}
                         {item.isVacant && (
-                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
-                            Vacant
-                          </span>
+                          <StatusBadge label="Vacant" tone="amber" />
                         )}
                         {item.hasUnverifiedImported && (
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold uppercase">
-                            Unverified Import
-                          </span>
+                          <StatusBadge label="Unverified Import" tone="slate" />
                         )}
                       </div>
 
@@ -1268,24 +1297,43 @@ export function CollectorClient({
               </p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-              <select
-                value={collectedBuildingFilter}
-                onChange={(e) => setCollectedBuildingFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+            {/* Quick Building Filter Strip */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setCollectedBuildingFilter("all")}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  collectedBuildingFilter === "all"
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                }`}
               >
-                <option value="all">All Buildings</option>
-                {buildings.map((b) => (
-                  <option key={b.id} value={b.id}>
+                All Buildings
+              </button>
+              {buildings.map((b) => {
+                const active = collectedBuildingFilter === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setCollectedBuildingFilter(active ? "all" : b.id)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                      active
+                        ? "bg-teal-700 text-white shadow-xs"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                    }`}
+                  >
                     {b.name}
-                  </option>
-                ))}
-              </select>
+                  </button>
+                );
+              })}
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <select
                 value={collectedModeFilter}
                 onChange={(e) => setCollectedModeFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
               >
                 <option value="all">All Modes</option>
                 <option value="upi">UPI</option>
@@ -1299,7 +1347,7 @@ export function CollectorClient({
                 onChange={(e) =>
                   setCollectedStatusFilter(e.target.value as "posted" | "all" | "reversed")
                 }
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
               >
                 <option value="posted">Posted Only</option>
                 <option value="all">All (incl. Reversed)</option>
@@ -1313,14 +1361,14 @@ export function CollectorClient({
                   value={collectedSearch}
                   onChange={(e) => setCollectedSearch(e.target.value)}
                   placeholder="Receipt #, unit, collector..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
               </div>
             </div>
           </div>
 
           {filteredCollected.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+            <div className="bg-white rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
               No collected payments match the current filter.
             </div>
           ) : (
@@ -1328,23 +1376,19 @@ export function CollectorClient({
               {filteredCollected.map((c) => (
                 <div
                   key={c.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs hover:border-slate-300 hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-slate-900 font-mono">
                         {c.receipt_number}
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
-                          c.status === "reversed"
-                            ? "bg-rose-100 text-rose-800"
-                            : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {c.status}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-700">
+                      <StatusBadge
+                        label={c.status.toUpperCase()}
+                        tone={c.status === "reversed" ? "rose" : "emerald"}
+                        dot={c.status !== "reversed"}
+                      />
+                      <span className="font-display text-xs font-bold text-slate-800">
                         {c.building?.name ?? ""} • {c.unit?.unit_number ?? ""}
                       </span>
                     </div>
@@ -1553,13 +1597,43 @@ export function CollectorClient({
       {/* Collector Form */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4"
+        className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-5"
       >
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Collect Payment</h1>
-          <p className="text-xs sm:text-sm text-slate-500">
-            Select flat, allocate full or partial payment to Maintenance / Electricity, and issue receipt.
+        <div className="border-b border-slate-100 pb-4">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">
+            Payment Entry
           </p>
+          <h2 className="font-display text-xl font-extrabold text-slate-900 mt-0.5">
+            Record Unit Payment
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Select property &amp; unit, allocate Maintenance / Electricity, attach screenshots (if UPI/Bank/Cheque), and issue receipt.
+          </p>
+        </div>
+
+        {/* One-tap Building Selector Strip */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          {buildings.map((b) => {
+            const active = activeBuildingId === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  const nextUnit = units.find((u) => u.building_id === b.id);
+                  setBuildingId(b.id);
+                  setUnitId(nextUnit?.id ?? "");
+                }}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  active
+                    ? "bg-teal-700 text-white shadow-xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                }`}
+              >
+                {b.name}
+              </button>
+            );
+          })}
         </div>
 
         {error && (

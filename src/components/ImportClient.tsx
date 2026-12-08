@@ -9,6 +9,7 @@ import {
   Search,
   Upload,
 } from "lucide-react";
+import { PageHeader, SectionCard } from "@/components/ui";
 import { formatINR } from "@/lib/money";
 import type { ParsedImportEntry, WorkbookImportPreview } from "@/types/domain";
 
@@ -198,19 +199,11 @@ export function ImportClient() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
-              Workbook Ingestion
-            </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
-              November 2026 Excel Import &amp; Review Queue
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Supports single-row register (Kailasha Nov26) and multi-row invoice blocks (Ryhan, Square A, London 3).
-            </p>
-          </div>
+      <PageHeader
+        eyebrow="Workbook Ingestion"
+        title="Excel Import &amp; Reconciliation"
+        description="Supports single-row registers (KAILASHA Nov26) and multi-row invoice blocks (RYHAN SQUARE A/B/C, LONDON HOUSE 3) with idempotent import checks."
+        actions={
           <button
             type="button"
             onClick={() => handlePreviewUpload(true)}
@@ -220,8 +213,13 @@ export function ImportClient() {
             <FileSpreadsheet className="w-4 h-4" />
             {loading ? "Parsing..." : "Load & Preview Attached Nov 2026 Workbooks"}
           </button>
-        </div>
+        }
+      />
 
+      <SectionCard
+        title="Upload .xlsx Workbooks"
+        subtitle="Drop one or more building Excel registers to inspect parsed rows, mismatches, and prior balances before committing"
+      >
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70">
           <input
             type="file"
@@ -234,7 +232,7 @@ export function ImportClient() {
             type="button"
             onClick={() => handlePreviewUpload(false)}
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
           >
             <Upload className="w-4 h-4" />
             Preview Uploaded Files
@@ -242,29 +240,30 @@ export function ImportClient() {
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+          <div className="mt-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
             {error}
           </div>
         )}
 
         {confirmMessage && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-center gap-2">
+          <div className="mt-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>{confirmMessage}</span>
           </div>
         )}
-      </div>
+      </SectionCard>
 
       {/* Preview Results */}
       {preview && (
         <div className="space-y-5">
-          <div className="bg-slate-950 text-white rounded-2xl border border-slate-800 p-5 sm:p-6 space-y-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 text-white rounded-3xl border border-slate-800 p-5 sm:p-6 space-y-4 shadow-xl">
+            <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-500/15 blur-3xl" />
+            <div className="relative flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] uppercase tracking-[0.14em] text-teal-300 font-semibold">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-teal-300 font-bold">
                   Import Preview Reconciliation ({preview.billingPeriod})
                 </p>
-                <h2 className="text-2xl font-bold tracking-tight mt-0.5 tabular-nums">
+                <h2 className="font-display text-2xl font-extrabold tracking-tight mt-0.5 tabular-nums">
                   {preview.reconciliation.totalEntries} Source Entries Parsed
                 </h2>
               </div>
@@ -272,7 +271,7 @@ export function ImportClient() {
                 type="button"
                 onClick={handleConfirmImport}
                 disabled={confirming}
-                className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-colors shadow-xs"
+                className="px-5 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-sm transition-colors shadow-sm"
               >
                 {confirming ? "Importing..." : "Confirm & Import Idempotently"}
               </button>

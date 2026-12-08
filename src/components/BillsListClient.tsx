@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Download, FileText, IndianRupee, Search, Share2 } from "lucide-react";
+import { CheckCircle2, Clock, Download, FileText, IndianRupee, Search, Share2 } from "lucide-react";
+import { EmptyState, StatCard, StatusBadge } from "@/components/ui";
 import { formatDateIST, formatPeriodLabel } from "@/lib/dates";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { renderBillPngBlob, shareOrDownloadPngBlob } from "@/lib/image/pngGenerator";
@@ -211,29 +212,68 @@ export function BillsListClient({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
-              Billing Register
-            </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2 mt-0.5">
-              <FileText className="w-5 h-5 text-teal-700" />
-              All Generated Bills ({filtered.length})
-            </h1>
-          </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          label={`Filtered Billed (${filtered.length} Bills)`}
+          value={formatINR(totals.billed)}
+          hint="Across selected building & status"
+          icon={<FileText className="w-4.5 h-4.5" />}
+          tone="slate"
+        />
+        <StatCard
+          label="Collected on These Bills"
+          value={formatINR(totals.paid)}
+          hint={
+            totals.billed > 0
+              ? `${Math.round((totals.paid / totals.billed) * 100)}% collected`
+              : "0% collected"
+          }
+          icon={<CheckCircle2 className="w-4.5 h-4.5" />}
+          tone="emerald"
+          progressPct={
+            totals.billed > 0 ? Math.round((totals.paid / totals.billed) * 100) : 0
+          }
+        />
+        <StatCard
+          label="Remaining Balance"
+          value={formatINR(totals.remaining)}
+          hint="Pending recovery across filtered bills"
+          icon={<Clock className="w-4.5 h-4.5" />}
+          tone={totals.remaining > 0 ? "rose" : "teal"}
+        />
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-600 tabular-nums">
-              Billed: <strong className="text-slate-900">{formatINR(totals.billed)}</strong>
-            </span>
-            <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800 tabular-nums">
-              Paid: <strong>{formatINR(totals.paid)}</strong>
-            </span>
-            <span className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-rose-800 tabular-nums">
-              Due: <strong>{formatINR(totals.remaining)}</strong>
-            </span>
-          </div>
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-4">
+        {/* Scrollable Quick Building Filter Strip */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            onClick={() => setBuildingFilter("all")}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+              buildingFilter === "all"
+                ? "bg-slate-900 text-white shadow-xs"
+                : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900"
+            }`}
+          >
+            All Buildings
+          </button>
+          {buildings.map((b) => {
+            const active = buildingFilter === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setBuildingFilter(active ? "all" : b.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  active
+                    ? "bg-teal-700 text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                }`}
+              >
+                {b.name}
+              </button>
+            );
+          })}
         </div>
 
         {notice && (
@@ -242,20 +282,7 @@ export function BillsListClient({
           </p>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <select
-            value={buildingFilter}
-            onChange={(e) => setBuildingFilter(e.target.value)}
-            className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-          >
-            <option value="all">All Buildings</option>
-            {buildings.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <input
             type="month"
             value={periodFilter}
@@ -291,9 +318,11 @@ export function BillsListClient({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          No generated bills match your filters.
-        </div>
+        <EmptyState
+          icon={<FileText className="w-5 h-5" />}
+          title="No generated bills match your filters"
+          description="Try clearing the billing month or switching to All Buildings."
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map((b) => {
@@ -310,7 +339,7 @@ export function BillsListClient({
             return (
               <div
                 key={b.id}
-                className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs hover:border-slate-300 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs hover:border-slate-300 hover:shadow-md transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -320,25 +349,25 @@ export function BillsListClient({
                     >
                       {b.bill_number}
                     </Link>
-                    <span className="text-xs font-bold text-slate-900">
+                    <span className="font-display text-xs font-bold text-slate-900">
                       {b.building?.name} • {b.unit?.unit_number}
                     </span>
                     <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
                       {formatPeriodLabel(b.billing_period)}
                     </span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    <StatusBadge
+                      label={b.status.replace(/_/g, " ").toUpperCase()}
+                      tone={
                         b.status === "paid"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          ? "emerald"
                           : b.status === "void"
-                            ? "bg-rose-50 text-rose-700 border border-rose-200"
+                            ? "rose"
                             : b.status === "needs_review"
-                              ? "bg-amber-50 text-amber-800 border border-amber-200"
-                              : "bg-teal-50 text-teal-800 border border-teal-200"
-                      }`}
-                    >
-                      {b.status.replace(/_/g, " ")}
-                    </span>
+                              ? "amber"
+                              : "teal"
+                      }
+                      dot
+                    />
                   </div>
 
                   <p className="text-xs text-slate-600 tabular-nums">
