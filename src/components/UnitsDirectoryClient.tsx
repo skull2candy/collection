@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Plus, Search } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
+import { PageHeader, StatusBadge } from "@/components/ui";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import { formatINR } from "@/lib/money";
 import { compareUnitNumbers } from "@/lib/units/unitOrder";
@@ -126,21 +127,12 @@ export function UnitsDirectoryClient({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700">
-              Property Portfolio
-            </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2 mt-0.5">
-              <Building2 className="w-5 h-5 text-teal-700" />
-              Buildings &amp; Units ({filtered.length})
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Manage flat/shop profiles, electricity slabs, vacancy status, and owner/tenant WhatsApp contacts.
-            </p>
-          </div>
-          {canEdit && (
+      <PageHeader
+        eyebrow="Property Portfolio"
+        title={`Buildings & Units (${filtered.length})`}
+        description="Manage flat & shop profiles, electricity slabs, vacancy status, and owner/tenant WhatsApp contacts."
+        actions={
+          canEdit ? (
             <button
               type="button"
               onClick={() => setShowAddUnit(true)}
@@ -149,31 +141,79 @@ export function UnitsDirectoryClient({
               <Plus className="w-4 h-4" />
               Add Unit
             </button>
-          )}
+          ) : undefined
+        }
+      />
+
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-4">
+        {/* Scrollable Quick Building Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            onClick={() => setBuildingFilter("all")}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+              buildingFilter === "all"
+                ? "bg-slate-900 text-white shadow-xs"
+                : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900"
+            }`}
+          >
+            All ({units.length})
+          </button>
+          {buildings.map((b) => {
+            const count = units.filter((u) => u.building_id === b.id).length;
+            const active = buildingFilter === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setBuildingFilter(active ? "all" : b.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                  active
+                    ? "bg-teal-700 text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                }`}
+              >
+                {b.name} ({count})
+              </button>
+            );
+          })}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <select
-            value={buildingFilter}
-            onChange={(e) => setBuildingFilter(e.target.value)}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-          >
-            <option value="all">All Buildings ({buildings.length})</option>
-            {buildings.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-
-          <div className="relative">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+          <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search unit #, building, or contact name..."
-              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            {search ? (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-2.5 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <StatusBadge
+              label={`${filtered.filter((u) => !u.is_vacant).length} Occupied`}
+              tone="emerald"
+              dot
+            />
+            <StatusBadge
+              label={`${filtered.filter((u) => u.is_vacant).length} Vacant`}
+              tone="amber"
+            />
+            <StatusBadge
+              label={`${filtered.filter((u) => u.unit_type === "shop").length} Shops`}
+              tone="indigo"
             />
           </div>
         </div>

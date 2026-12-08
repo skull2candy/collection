@@ -14,9 +14,11 @@ import {
   LogOut,
   Menu,
   ReceiptText,
+  Search,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { CommandPalette } from "@/components/CommandPalette";
 import type { Profile } from "@/types/domain";
 
 interface AppShellProps {
@@ -37,6 +39,7 @@ export function AppShell({ profile, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ href: string; fromPath: string } | null>(
     null
   );
@@ -143,23 +146,38 @@ export function AppShell({ profile, children }: AppShellProps) {
     .join("");
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col md:flex-row">
+    <div className="min-h-screen text-slate-900 flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-68 md:flex-col md:fixed md:inset-y-0 bg-slate-950 text-slate-100 border-r border-slate-800/90">
-        <div className="px-5 py-5 border-b border-slate-800/90">
+      <aside className="hidden md:flex md:w-68 md:flex-col md:fixed md:inset-y-0 bg-slate-950 text-slate-100 border-r border-slate-800/90 shadow-xl">
+        <div className="px-5 py-5 border-b border-slate-800/80 space-y-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-teal-700 text-white shadow-sm">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 via-teal-600 to-emerald-700 text-white shadow-[0_4px_14px_rgba(20,184,166,0.35)] ring-1 ring-white/15">
               <Building2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base font-bold tracking-tight text-white truncate">
+              <h1 className="font-display text-base font-extrabold tracking-tight text-white truncate">
                 Building Billing
               </h1>
-              <p className="text-[11px] font-medium text-teal-300/90">
+              <p className="text-[11px] font-medium text-teal-300/90 flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 INR • Asia/Kolkata
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-2 text-xs text-slate-400 hover:border-teal-500/40 hover:bg-slate-900 hover:text-slate-200 transition-colors"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+              <span className="truncate">Quick search unit or page...</span>
+            </span>
+            <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 border border-slate-700">
+              ⌘K
+            </kbd>
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3.5 py-5 space-y-5">
@@ -187,10 +205,13 @@ export function AppShell({ profile, children }: AppShellProps) {
                         }}
                         className={`group relative flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                           active
-                            ? "bg-teal-600/20 text-white ring-1 ring-teal-500/40"
+                            ? "bg-gradient-to-r from-teal-600/25 to-teal-500/10 text-white ring-1 ring-teal-500/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
                             : "text-slate-300 hover:bg-slate-900 hover:text-white"
                         }`}
                       >
+                        {active ? (
+                          <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-teal-400" />
+                        ) : null}
                         <span className="flex items-center gap-3 min-w-0">
                           <Icon
                             className={`w-4 h-4 shrink-0 ${
@@ -257,6 +278,14 @@ export function AppShell({ profile, children }: AppShellProps) {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Quick search"
+            className="h-9 w-9 rounded-lg bg-slate-900 border border-slate-800 text-teal-300 flex items-center justify-center active:scale-95 transition-transform"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             className="h-9 px-2.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-medium text-slate-200 flex items-center gap-1.5"
             aria-label="Toggle navigation menu"
@@ -313,13 +342,13 @@ export function AppShell({ profile, children }: AppShellProps) {
 
       {/* Main Content */}
       <main className="flex-1 md:pl-68 pb-24 md:pb-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 md:py-8">
+        <div className="animate-fade-up max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 md:py-8">
           {children}
         </div>
       </main>
 
       {/* Mobile Sticky Bottom Navigation (solid opaque bg for 60fps mobile compositing) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-2px_12px_-4px_rgba(15,23,42,0.1)] select-none">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_-6px_rgba(15,23,42,0.12)] select-none">
         {navItems.slice(0, 5).map((item) => {
           const active =
             effectivePath === item.href || effectivePath.startsWith(`${item.href}/`);
@@ -337,10 +366,13 @@ export function AppShell({ profile, children }: AppShellProps) {
               }}
               className={`relative flex flex-col items-center justify-center min-w-[60px] min-h-[46px] py-1 px-2 rounded-xl text-[11px] font-medium active:scale-95 transition-transform duration-100 ${
                 active
-                  ? "text-teal-800 bg-teal-50 font-semibold"
+                  ? "text-teal-800 bg-teal-50/90 font-semibold"
                   : "text-slate-500 active:bg-slate-100"
               }`}
             >
+              {active ? (
+                <span className="absolute -top-1.5 left-3 right-3 h-0.5 rounded-full bg-teal-600" />
+              ) : null}
               <Icon
                 className={`w-5 h-5 mb-0.5 ${
                   isPendingTarget
@@ -355,6 +387,26 @@ export function AppShell({ profile, children }: AppShellProps) {
           );
         })}
       </nav>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpen={() => setPaletteOpen(true)}
+        onClose={() => setPaletteOpen(false)}
+        routes={[
+          ...navItems.map((n) => ({
+            href: n.href,
+            label: n.label,
+            group: n.group,
+            keywords: n.shortLabel,
+          })),
+          {
+            href: "/collect?tab=pending",
+            label: "Who Needs to Pay (Pending Watchlist)",
+            group: "Operations",
+            keywords: "pending dues overdue whatsapp",
+          },
+        ]}
+      />
     </div>
   );
 }

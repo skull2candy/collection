@@ -142,6 +142,7 @@ export function DashboardClient({
   const [paymentMode, setPaymentMode] = usePersistedState("dash_mode", "");
   const [loading, setLoading] = useState(false);
   const [exportingPng, setExportingPng] = useState<"pending" | "collected" | null>(null);
+  const [activeModeKey, setActiveModeKey] = useState<string | null>(null);
 
   async function handleExportDashboardPng(kind: "pending" | "collected") {
     setExportingPng(kind);
@@ -272,12 +273,62 @@ export function DashboardClient({
   );
 
   const modeTotals = data.charts.paymentModeBreakdown;
-  const totalModePaise = Math.max(
-    1,
+  const modeSumPaise =
     modeTotals.cashPaise +
-      modeTotals.upiPaise +
-      modeTotals.bankTransferPaise +
-      modeTotals.chequePaise
+    modeTotals.upiPaise +
+    modeTotals.bankTransferPaise +
+    modeTotals.chequePaise;
+  const totalModePaise = Math.max(1, modeSumPaise);
+
+  const heroPct = Math.max(0, Math.min(100, data.cards.collectionRatePct));
+  const gaugeRadius = 42;
+  const gaugeCircumference = 2 * Math.PI * gaugeRadius;
+  const gaugeDashOffset = gaugeCircumference * (1 - heroPct / 100);
+
+  const modeSlices = [
+    {
+      key: "upi",
+      label: "UPI",
+      paise: modeTotals.upiPaise,
+      stroke: "#10b981",
+      bar: "bg-emerald-500",
+      dot: "bg-emerald-500",
+    },
+    {
+      key: "cash",
+      label: "Cash",
+      paise: modeTotals.cashPaise,
+      stroke: "#0d9488",
+      bar: "bg-teal-600",
+      dot: "bg-teal-600",
+    },
+    {
+      key: "bank_transfer",
+      label: "Bank Transfer",
+      paise: modeTotals.bankTransferPaise,
+      stroke: "#6366f1",
+      bar: "bg-indigo-500",
+      dot: "bg-indigo-500",
+    },
+    {
+      key: "cheque",
+      label: "Cheque",
+      paise: modeTotals.chequePaise,
+      stroke: "#f59e0b",
+      bar: "bg-amber-500",
+      dot: "bg-amber-500",
+    },
+  ];
+  const donutRadius = 46;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+  const activeModeSlice =
+    modeSlices.find((s) => s.key === activeModeKey) ?? null;
+
+  const billedSplitBase = Math.max(
+    1,
+    data.cards.totalCollectedPaise +
+      data.cards.confirmedOutstandingPaise +
+      data.cards.unreconciledImportedPaise
   );
 
   return (
@@ -331,6 +382,155 @@ export function DashboardClient({
           </>
         }
       />
+
+      {/* Quick Building Filter Strip */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <button
+          type="button"
+          onClick={() => setBuildingId("")}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+            buildingId === ""
+              ? "bg-slate-900 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+          }`}
+        >
+          All Buildings ({data.buildings.length})
+        </button>
+        {data.buildings.map((b) => {
+          const active = buildingId === b.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setBuildingId(active ? "" : b.id)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                active
+                  ? "bg-teal-700 text-white shadow-xs"
+                  : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+              }`}
+            >
+              {b.name}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Hero Executive Cashflow Progress Banner */}
+      <div className="relative overflow-hidden rounded-3xl border border-slate-800/80 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-6 text-white shadow-lg">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-teal-500/15 blur-3xl" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-5">
+            <div className="relative h-24 w-24 shrink-0">
+              <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                <circle
+                  cx="50"
+                  cy="50"
+                  r={gaugeRadius}
+                  fill="none"
+                  stroke="rgba(148, 163, 184, 0.2)"
+                  strokeWidth="9"
+                />
+                <circle
+                  cx="50"
+                  cy="50"
+                  r={gaugeRadius}
+                  fill="none"
+                  stroke="#14b8a6"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeDasharray={gaugeCircumference}
+                  strokeDashoffset={gaugeDashOffset}
+                  className="transition-all duration-700"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="font-display text-lg font-extrabold tabular-nums text-white">
+                  {heroPct}%
+                </span>
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-teal-300">
+                  Collected
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 min-w-0">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {buildingId
+                  ? data.buildings.find((b) => b.id === buildingId)?.name ?? "Selected Building"
+                  : "All 5 Buildings Portfolio"}
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-white tabular-nums">
+                {formatINR(data.cards.totalCollectedPaise)}{" "}
+                <span className="text-sm font-medium text-slate-400">
+                  of {formatINR(data.cards.totalBilledPaise)} billed
+                </span>
+              </h2>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 tabular-nums">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  Collected: {formatINR(data.cards.totalCollectedPaise)}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-teal-400" />
+                  Confirmed Due: {formatINR(data.cards.confirmedOutstandingPaise)}
+                </span>
+                {data.cards.unreconciledImportedPaise > 0 && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                    Awaiting Proof: {formatINR(data.cards.unreconciledImportedPaise)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 lg:min-w-[260px]">
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-[11px] font-medium text-slate-300">
+                <span>Collection Split</span>
+                <span className="tabular-nums text-teal-300">{heroPct}% realized</span>
+              </div>
+              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="bg-emerald-400 transition-all duration-500"
+                  style={{
+                    width: `${(data.cards.totalCollectedPaise / billedSplitBase) * 100}%`,
+                  }}
+                />
+                <div
+                  className="bg-teal-500 transition-all duration-500"
+                  style={{
+                    width: `${(data.cards.confirmedOutstandingPaise / billedSplitBase) * 100}%`,
+                  }}
+                />
+                <div
+                  className="bg-amber-400 transition-all duration-500"
+                  style={{
+                    width: `${(data.cards.unreconciledImportedPaise / billedSplitBase) * 100}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/collect"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors"
+              >
+                <IndianRupee className="w-3.5 h-3.5" />
+                Record Collection
+              </Link>
+              <Link
+                href="/bill"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white transition-colors"
+              >
+                Generate Bill →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Structured Filter Toolbar */}
       <SectionCard
@@ -456,6 +656,7 @@ export function DashboardClient({
           )}`}
           icon={<TrendingUp className="w-4 h-4" />}
           tone="emerald"
+          progressPct={data.cards.collectionRatePct}
         />
 
         <StatCard
@@ -466,6 +667,13 @@ export function DashboardClient({
           )}`}
           icon={<IndianRupee className="w-4 h-4" />}
           tone="teal"
+          progressPct={
+            data.cards.totalBilledPaise > 0
+              ? Math.round(
+                  (data.cards.confirmedOutstandingPaise / data.cards.totalBilledPaise) * 100
+                )
+              : 0
+          }
         />
 
         <StatCard
@@ -535,36 +743,45 @@ export function DashboardClient({
                   <span className="h-2 w-2 rounded-full bg-emerald-500" /> Collected
                 </span>
               </div>
-              {data.charts.monthlyChart.map((m) => (
-                <div key={m.month} className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-medium">
-                    <span className="font-semibold text-slate-800">
-                      {formatPeriodLabel(m.month)}
-                    </span>
-                    <span className="text-slate-600 tabular-nums">
-                      {formatINR(m.billedPaise)} / {formatINR(m.collectedPaise)}
-                    </span>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full bg-teal-600 rounded-full"
-                        style={{
-                          width: `${Math.max(2, (m.billedPaise / maxMonthlyVal) * 100)}%`,
-                        }}
-                      />
+              {data.charts.monthlyChart.map((m) => {
+                const mRate =
+                  m.billedPaise > 0
+                    ? Math.round((m.collectedPaise / m.billedPaise) * 100)
+                    : 0;
+                return (
+                  <div key={m.month} className="space-y-1.5">
+                    <div className="flex justify-between items-center text-xs font-medium gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+                        {formatPeriodLabel(m.month)}
+                        <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          {mRate}%
+                        </span>
+                      </span>
+                      <span className="text-slate-600 tabular-nums">
+                        {formatINR(m.billedPaise)} / {formatINR(m.collectedPaise)}
+                      </span>
                     </div>
-                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 rounded-full"
-                        style={{
-                          width: `${Math.max(2, (m.collectedPaise / maxMonthlyVal) * 100)}%`,
-                        }}
-                      />
+                    <div className="space-y-1">
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-teal-600 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${Math.max(2, (m.billedPaise / maxMonthlyVal) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${Math.max(2, (m.collectedPaise / maxMonthlyVal) * 100)}%`,
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </SectionCard>
@@ -635,48 +852,116 @@ export function DashboardClient({
 
         <SectionCard
           title="Payment Mode Mix"
-          subtitle="Receipt volume split across channels"
+          subtitle="Interactive split across collection channels"
           action={<Wallet className="w-4 h-4 text-teal-600" />}
         >
-          <div className="space-y-3.5 text-xs">
-            {[
-              { label: "UPI", paise: modeTotals.upiPaise, color: "bg-emerald-600" },
-              { label: "Cash", paise: modeTotals.cashPaise, color: "bg-teal-600" },
-              {
-                label: "Bank Transfer",
-                paise: modeTotals.bankTransferPaise,
-                color: "bg-indigo-600",
-              },
-              { label: "Cheque", paise: modeTotals.chequePaise, color: "bg-amber-500" },
-            ].map((m) => {
-              const pct =
-                data.cards.totalCollectedPaise > 0
-                  ? Math.round((m.paise / totalModePaise) * 100)
-                  : 0;
-              return (
-                <div key={m.label} className="space-y-1.5">
-                  <div className="flex justify-between font-medium">
-                    <span className="text-slate-700">{m.label}</span>
-                    <span className="font-semibold text-slate-900 tabular-nums">
-                      {formatINR(m.paise)}{" "}
-                      <span className="text-slate-400 font-normal">({pct}%)</span>
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${m.color}`}
-                      style={{
-                        width: `${
-                          data.cards.totalCollectedPaise > 0
-                            ? Math.max(2, (m.paise / totalModePaise) * 100)
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-center py-1">
+              <div className="relative h-36 w-36">
+                <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r={donutRadius}
+                    fill="none"
+                    stroke="#f1f5f9"
+                    strokeWidth="14"
+                  />
+                  {(() => {
+                    let cumulative = 0;
+                    return modeSlices.map((slice) => {
+                      if (slice.paise <= 0 || modeSumPaise <= 0) return null;
+                      const fraction = slice.paise / modeSumPaise;
+                      const dash = fraction * donutCircumference;
+                      const offset = -cumulative;
+                      cumulative += dash;
+                      const isDimmed =
+                        activeModeKey !== null && activeModeKey !== slice.key;
+                      return (
+                        <circle
+                          key={slice.key}
+                          cx="60"
+                          cy="60"
+                          r={donutRadius}
+                          fill="none"
+                          stroke={slice.stroke}
+                          strokeWidth={activeModeKey === slice.key ? 16 : 14}
+                          strokeDasharray={`${dash} ${donutCircumference}`}
+                          strokeDashoffset={offset}
+                          strokeLinecap="butt"
+                          opacity={isDimmed ? 0.35 : 1}
+                          className="cursor-pointer transition-all duration-200"
+                          onMouseEnter={() => setActiveModeKey(slice.key)}
+                          onMouseLeave={() => setActiveModeKey(null)}
+                          onClick={() =>
+                            setActiveModeKey((prev) =>
+                              prev === slice.key ? null : slice.key
+                            )
+                          }
+                        />
+                      );
+                    });
+                  })()}
+                </svg>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {activeModeSlice ? activeModeSlice.label : "All Modes"}
+                  </span>
+                  <span className="font-display text-xs font-extrabold text-slate-900 tabular-nums mt-0.5">
+                    {formatINR(
+                      activeModeSlice ? activeModeSlice.paise : modeSumPaise
+                    )}
+                  </span>
                 </div>
-              );
-            })}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {modeSlices.map((m) => {
+                const pct =
+                  modeSumPaise > 0
+                    ? Math.round((m.paise / totalModePaise) * 100)
+                    : 0;
+                const active = activeModeKey === m.key;
+                return (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onMouseEnter={() => setActiveModeKey(m.key)}
+                    onMouseLeave={() => setActiveModeKey(null)}
+                    onClick={() =>
+                      setActiveModeKey((prev) => (prev === m.key ? null : m.key))
+                    }
+                    className={`w-full text-left rounded-xl p-2 transition-colors ${
+                      active ? "bg-slate-100/90" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex justify-between font-medium mb-1">
+                      <span className="flex items-center gap-2 text-slate-700">
+                        <span className={`h-2.5 w-2.5 rounded-full ${m.dot}`} />
+                        {m.label}
+                      </span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatINR(m.paise)}{" "}
+                        <span className="text-slate-400 font-normal">({pct}%)</span>
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${m.bar} transition-all duration-500`}
+                        style={{
+                          width: `${
+                            modeSumPaise > 0
+                              ? Math.max(2, (m.paise / totalModePaise) * 100)
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </SectionCard>
       </div>
@@ -727,7 +1012,7 @@ export function DashboardClient({
                         <span className="text-slate-700">
                           {u.dueDate ? formatDateIST(u.dueDate) : "—"}
                         </span>
-                        {u.isOverdue && <StatusBadge label="Overdue" tone="rose" />}
+                        {u.isOverdue && <StatusBadge label="Overdue" tone="rose" dot />}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-slate-700">
