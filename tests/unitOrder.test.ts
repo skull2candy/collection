@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compareUnitNumbers } from "../src/lib/units/unitOrder";
 
 describe("Building-Aware Unit Sorting", () => {
-  it("sorts B Square, Square A, and London 3 as GF -> UG -> FF -> SF -> TF -> 4th -> 5th -> Shop", () => {
+  it("sorts RYHAN SQUARE B BLOCK, RYHAN SQUARE A BLOCK, and LONDON HOUSE 3 as GF -> UG -> FF -> SF -> TF -> 4th -> 5th -> Shop", () => {
     const shuffled = [
       "5th3",
       "Shop 2",
@@ -53,14 +53,14 @@ describe("Building-Aware Unit Sorting", () => {
       "Shop 2",
     ];
 
-    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "B Square"))).toEqual(expected);
-    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "Square A"))).toEqual(expected);
-    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "London 3"))).toEqual(expected);
+    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "RYHAN SQUARE B BLOCK"))).toEqual(expected);
+    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "RYHAN SQUARE A BLOCK"))).toEqual(expected);
+    expect([...shuffled].sort((a, b) => compareUnitNumbers(a, b, "LONDON HOUSE 3"))).toEqual(expected);
   });
 
-  it("sorts 54 A Kailasha and Ryhan Square C Block in natural ascending order", () => {
+  it("sorts KAILASHA and RYHAN SQUARE C BLOCK in natural ascending order", () => {
     const kailasha = ["F1", "A10", "A2", "B1", "A1", "G1"];
-    expect([...kailasha].sort((a, b) => compareUnitNumbers(a, b, "54 A Kailasha"))).toEqual([
+    expect([...kailasha].sort((a, b) => compareUnitNumbers(a, b, "KAILASHA"))).toEqual([
       "A1",
       "A2",
       "A10",
@@ -70,7 +70,7 @@ describe("Building-Aware Unit Sorting", () => {
     ]);
 
     const ryhanC = ["403", "102", "304", "101", "205", "506"];
-    expect([...ryhanC].sort((a, b) => compareUnitNumbers(a, b, "Ryhan Square C Block"))).toEqual([
+    expect([...ryhanC].sort((a, b) => compareUnitNumbers(a, b, "RYHAN SQUARE C BLOCK"))).toEqual([
       "101",
       "102",
       "205",

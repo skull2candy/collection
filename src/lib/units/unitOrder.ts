@@ -10,15 +10,15 @@ function isAscendingNaturalBuilding(buildingHint?: string | null): boolean {
   return (
     b.includes("kailasha") ||
     b.includes("54") ||
-    b.includes("ryhan") ||
     b.includes("c block") ||
+    b.includes("square c") ||
     b === "ryhan_c"
   );
 }
 
 /**
  * Parses a unit number into a canonical floor rank so buildings like
- * B Square, Square A, and London 3 sort in architectural floor order:
+ * RYHAN SQUARE B BLOCK, RYHAN SQUARE A BLOCK, and LONDON HOUSE 3 sort in architectural floor order:
  * GF -> UG -> FF -> SF -> TF -> 4th -> 5th -> ... -> Shop
  */
 export function getUnitSortKey(unitNumber: string): UnitSortKey {

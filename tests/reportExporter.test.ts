@@ -10,7 +10,7 @@ describe("In-Depth Excel Export with Charts, Combined Sheets & Screenshot Links"
   it("renders valid PNG chart images and embeds Charts & Visuals plus clickable screenshot hyperlinks in .xlsx", async () => {
     const bChart = renderBuildingComparisonChartPng([
       {
-        buildingName: "B Square",
+        buildingName: "RYHAN SQUARE B BLOCK",
         totalBilledPaise: 5110000,
         totalCollectedPaise: 2400000,
         confirmedOutstandingPaise: 2710000,
@@ -18,7 +18,7 @@ describe("In-Depth Excel Export with Charts, Combined Sheets & Screenshot Links"
         collectionRatePct: 47,
       },
       {
-        buildingName: "Square A",
+        buildingName: "RYHAN SQUARE A BLOCK",
         totalBilledPaise: 3200000,
         totalCollectedPaise: 2800000,
         confirmedOutstandingPaise: 400000,
@@ -69,7 +69,7 @@ describe("In-Depth Excel Export with Charts, Combined Sheets & Screenshot Links"
       monthlyChart: [{ month: "2026-11", billedPaise: 8310000, collectedPaise: 5200000 }],
       buildingChart: [
         {
-          buildingName: "B Square",
+          buildingName: "RYHAN SQUARE B BLOCK",
           totalBilledPaise: 5110000,
           totalCollectedPaise: 2400000,
           confirmedOutstandingPaise: 2710000,
@@ -89,7 +89,7 @@ describe("In-Depth Excel Export with Charts, Combined Sheets & Screenshot Links"
           ],
           rows: [
             {
-              buildingName: "B Square",
+              buildingName: "RYHAN SQUARE B BLOCK",
               unitNumber: "UG-1",
               totalPaidPaise: 200000,
               screenshotUrl: "https://example.com/api/collections/11111111-1111-1111-1111-111111111111/screenshot",

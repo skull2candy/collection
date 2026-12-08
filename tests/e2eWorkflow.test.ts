@@ -32,6 +32,7 @@ async function setupPgWithMigrations() {
   const m6 = readFileSync(path.resolve("supabase/migrations/0006_edit_bill.sql"), "utf8");
   const m7 = readFileSync(path.resolve("supabase/migrations/0007_seed_b_square.sql"), "utf8");
   const m8 = readFileSync(path.resolve("supabase/migrations/0008_admin_storage_stats.sql"), "utf8");
+  const m9 = readFileSync(path.resolve("supabase/migrations/0009_rename_buildings.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
@@ -41,6 +42,7 @@ async function setupPgWithMigrations() {
   await db.exec(m6);
   await db.exec(m7);
   await db.exec(m8);
+  await db.exec(m9);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -57,9 +59,16 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
   it("runs production Postgres migrations, issues ₹1,500 maint + ₹1,160 elec invoice, collects ₹1,500 maint leaving ₹1,160 elec, and generates PDF & XLSX", async () => {
     const { db, adminId } = await setupPgWithMigrations();
 
-    // 1. Verify 5 buildings seeded (including B_SQUARE with 19 units)
-    const bldRes = await db.query<{ id: string; code: string }>(`SELECT id, code FROM buildings ORDER BY code`);
+    // 1. Verify 5 buildings seeded & renamed (including RYHAN SQUARE B BLOCK / B_SQUARE with 19 units)
+    const bldRes = await db.query<{ id: string; code: string; name: string }>(`SELECT id, code, name FROM buildings ORDER BY code`);
     expect(bldRes.rows.map((r) => r.code)).toEqual(["B_SQUARE", "KAILASHA", "LONDON_3", "RYHAN_C", "SQUARE_A"]);
+    expect(bldRes.rows.map((r) => r.name)).toEqual([
+      "RYHAN SQUARE B BLOCK",
+      "KAILASHA",
+      "LONDON HOUSE 3",
+      "RYHAN SQUARE C BLOCK",
+      "RYHAN SQUARE A BLOCK",
+    ]);
     const bSquareId = bldRes.rows.find((r) => r.code === "B_SQUARE")!.id;
     const bSqUnits = await db.query<{ unit_number: string }>(`SELECT unit_number FROM units WHERE building_id = $1`, [bSquareId]);
     expect(bSqUnits.rows.length).toBe(19);

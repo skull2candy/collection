@@ -64,7 +64,7 @@ export default function LoginPage() {
 
           <div className="space-y-3 my-8">
             {[
-              "54 A Kailasha, Ryhan Square C Block, Square A, London 3 & B Square",
+              "RYHAN SQUARE A BLOCK, B BLOCK, C BLOCK, LONDON HOUSE 3 & KAILASHA",
               "Instant bill generation with free-unit slabs & PNG sharing",
               "Real-time collector ledger & 8-sheet Excel export",
             ].map((point) => (

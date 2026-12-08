@@ -927,7 +927,7 @@ export function buildInDepthExportInput(
   const combinedMasterSheet: ReportExportPayload = {
     sheetName: "Combined All Buildings",
     title: "Combined Building-Wise Master Sheet (Bills, Contacts, Readings, Payments & Screenshots)",
-    subtitle: "Ordered per building (GF→UG→FF→SF→TF→4th→5th→Shop for B Square/Square A/London 3; ascending for 54 A Kailasha/Ryhan C)",
+    subtitle: "Ordered per building (GF→UG→FF→SF→TF→4th→5th→Shop for RYHAN SQUARE B BLOCK/A BLOCK/LONDON HOUSE 3; ascending for KAILASHA/RYHAN SQUARE C BLOCK)",
     columns: combinedColumns,
     rows: combinedRows,
   };

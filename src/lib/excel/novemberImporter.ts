@@ -143,16 +143,21 @@ function detectWorkbookTarget(fileName: string, sheetNames: string[]): {
     const sheet = sheetNames.find((s) => s.trim().toLowerCase() === "nov26") ?? "Nov26";
     return {
       buildingCode: "KAILASHA",
-      buildingName: "54 A Kailasha",
+      buildingName: "KAILASHA",
       targetSheet: sheet,
       layoutType: "row_register",
     };
   }
-  if (lowerName.includes("ryhan")) {
-    const sheet = sheetNames.find((s) => s.trim().toLowerCase() === "nov 26") ?? "Nov 26";
+  if (
+    lowerName.includes("b square") ||
+    lowerName.includes("bsquare") ||
+    lowerName.includes("square b")
+  ) {
+    const sheet =
+      sheetNames.find((s) => /nov/i.test(s)) ?? sheetNames[0] ?? "Nov 26";
     return {
-      buildingCode: "RYHAN_C",
-      buildingName: "Ryhan Square C Block",
+      buildingCode: "B_SQUARE",
+      buildingName: "RYHAN SQUARE B BLOCK",
       targetSheet: sheet,
       layoutType: "invoice_block",
     };
@@ -161,7 +166,16 @@ function detectWorkbookTarget(fileName: string, sheetNames: string[]): {
     const sheet = sheetNames.find((s) => s.trim().toLowerCase() === "nov 26") ?? "nov 26";
     return {
       buildingCode: "SQUARE_A",
-      buildingName: "Square A",
+      buildingName: "RYHAN SQUARE A BLOCK",
+      targetSheet: sheet,
+      layoutType: "invoice_block",
+    };
+  }
+  if (lowerName.includes("ryhan")) {
+    const sheet = sheetNames.find((s) => s.trim().toLowerCase() === "nov 26") ?? "Nov 26";
+    return {
+      buildingCode: "RYHAN_C",
+      buildingName: "RYHAN SQUARE C BLOCK",
       targetSheet: sheet,
       layoutType: "invoice_block",
     };
@@ -170,17 +184,7 @@ function detectWorkbookTarget(fileName: string, sheetNames: string[]): {
     const sheet = sheetNames.find((s) => s.trim().toLowerCase() === "nov 26") ?? "Nov 26";
     return {
       buildingCode: "LONDON_3",
-      buildingName: "London 3",
-      targetSheet: sheet,
-      layoutType: "invoice_block",
-    };
-  }
-  if (lowerName.includes("b square") || lowerName.includes("bsquare")) {
-    const sheet =
-      sheetNames.find((s) => /nov/i.test(s)) ?? sheetNames[0] ?? "Nov 26";
-    return {
-      buildingCode: "B_SQUARE",
-      buildingName: "B Square",
+      buildingName: "LONDON HOUSE 3",
       targetSheet: sheet,
       layoutType: "invoice_block",
     };
@@ -298,7 +302,7 @@ function parseKailashaSheet(
     entries.push({
       sourceKey: `KAILASHA:2026-11:${sheetName}:R${r}:${norm.normalized}`,
       buildingCode: "KAILASHA",
-      buildingName: "54 A Kailasha",
+      buildingName: "KAILASHA",
       sourceFileName: fileName,
       sheetName,
       layoutType: "row_register",
@@ -340,7 +344,7 @@ function parseKailashaSheet(
     });
   }
 
-  return summarizeBuildingPreview("KAILASHA", "54 A Kailasha", fileName, sheetName, "row_register", entries, []);
+  return summarizeBuildingPreview("KAILASHA", "KAILASHA", fileName, sheetName, "row_register", entries, []);
 }
 
 function parseReadingRange(raw: string): {
@@ -760,7 +764,7 @@ function parseInvoiceBlockBuilding(
   if (buildingCode === "RYHAN_C") {
     const unitSet = new Set(entries.map((e) => e.normalizedUnitNumber));
     if (!unitSet.has("304")) {
-      missingUnitsNotice.push("Flat 304 has no November bill entry in Ryhan Square C Block.");
+      missingUnitsNotice.push("Flat 304 has no November bill entry in RYHAN SQUARE C BLOCK.");
     }
   }
 
@@ -828,7 +832,7 @@ export async function parseNovemberWorkbooks(
     const sheetNames = wb.worksheets.map((w) => w.name);
     const target = detectWorkbookTarget(file.fileName, sheetNames);
     if (!target) {
-      throw new Error(`Unrecognized workbook "${file.fileName}". Expected Kailasha, Ryhan Square C Block, Square A, or London 3.`);
+      throw new Error(`Unrecognized workbook "${file.fileName}". Expected KAILASHA, RYHAN SQUARE C BLOCK, RYHAN SQUARE A BLOCK, LONDON HOUSE 3, or RYHAN SQUARE B BLOCK.`);
     }
 
     const ws = wb.getWorksheet(target.targetSheet);
