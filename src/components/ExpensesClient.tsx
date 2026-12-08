@@ -1,0 +1,906 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
+  Building2,
+  CheckCircle2,
+  HandCoins,
+  Info,
+  Receipt,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Wallet,
+} from "lucide-react";
+import {
+  EmptyState,
+  Modal,
+  PageHeader,
+  SectionCard,
+  StatusBadge,
+} from "@/components/ui";
+import { formatDateIST, todayIST } from "@/lib/dates";
+import { formatINR, rupeesToPaise } from "@/lib/money";
+import type {
+  CashBookOverview,
+  CashOutflowEntry,
+  CashOutflowType,
+} from "@/lib/services/expenseService";
+import type { UserRole } from "@/types/domain";
+
+const EXPENSE_CATEGORIES = [
+  "Cleaning",
+  "Repairs & Maintenance",
+  "DG / Electricity",
+  "Plumbing / Water",
+  "Staff / Security",
+  "Supplies",
+  "Misc",
+];
+
+const HANDOVER_CATEGORIES = [
+  "Owner Handover",
+  "Office Cash Deposit",
+  "Bank Cash Deposit",
+  "Manager Handover",
+  "Other Handover",
+];
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `cash-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function ExpensesClient({
+  initialOverview,
+  userRole,
+}: {
+  initialOverview: CashBookOverview;
+  userRole: UserRole;
+}) {
+  const canReverse = userRole === "admin" || userRole === "billing_staff";
+  const [overview, setOverview] = useState<CashBookOverview>(initialOverview);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Entry form state
+  const [entryType, setEntryType] = useState<CashOutflowType>("expense");
+  const [entryDate, setEntryDate] = useState<string>(todayIST());
+  const [amountInput, setAmountInput] = useState<string>("");
+  const [buildingId, setBuildingId] = useState<string>("");
+  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [title, setTitle] = useState<string>("");
+  const [recipientName, setRecipientName] = useState<string>("");
+  const [notes, setNotes] = useState<string>("");
+  const [idempotencyKey, setIdempotencyKey] = useState<string>("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  // Ledger filters
+  const [typeFilter, setTypeFilter] = useState<"all" | "expense" | "handover">("all");
+  const [includeVoided, setIncludeVoided] = useState(false);
+  const [filterBuildingId, setFilterBuildingId] = useState<string>("all");
+  const [search, setSearch] = useState<string>("");
+
+  // Reverse modal
+  const [reversingEntry, setReversingEntry] = useState<CashOutflowEntry | null>(null);
+  const [reverseReason, setReverseReason] = useState<string>("");
+  const [reversingBusy, setReversingBusy] = useState(false);
+
+  function switchEntryType(nextType: CashOutflowType) {
+    setEntryType(nextType);
+    setCategory(
+      nextType === "handover" ? HANDOVER_CATEGORIES[0] : EXPENSE_CATEGORIES[0]
+    );
+    setIdempotencyKey("");
+    setError(null);
+  }
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/expenses", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to refresh cash book");
+        return;
+      }
+      setOverview(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh cash book");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const parsedAmountPaise = useMemo(() => {
+    try {
+      if (!amountInput.trim()) return 0;
+      const p = rupeesToPaise(amountInput);
+      return p > 0 ? p : 0;
+    } catch {
+      return 0;
+    }
+  }, [amountInput]);
+
+  const projectedBalancePaise =
+    overview.summary.availableCashBalancePaise - parsedAmountPaise;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (parsedAmountPaise <= 0) {
+      setError("Enter a valid positive INR amount.");
+      return;
+    }
+    if (!title.trim()) {
+      setError(
+        entryType === "handover"
+          ? "Enter a brief description for this cash handover."
+          : "Enter what this expense was for."
+      );
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    setSuccessNotice(null);
+
+    const reqKey = idempotencyKey || generateIdempotencyKey();
+    if (!idempotencyKey) setIdempotencyKey(reqKey);
+
+    try {
+      const res = await fetch("/api/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey: reqKey,
+          entryType,
+          entryDate,
+          amountPaise: parsedAmountPaise,
+          buildingId: buildingId || null,
+          category: category.trim() || (entryType === "handover" ? "Owner Handover" : "Misc"),
+          title: title.trim(),
+          recipientName: recipientName.trim() || null,
+          notes: notes.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to save entry");
+        return;
+      }
+      if (data.overview) {
+        setOverview(data.overview);
+      }
+      setSuccessNotice(
+        `${entryType === "handover" ? "Cash Handover" : "Expense"} ${data.entryNumber} saved (${formatINR(parsedAmountPaise)} deducted from Cash Main Balance).`
+      );
+      setAmountInput("");
+      setTitle("");
+      setRecipientName("");
+      setNotes("");
+      setIdempotencyKey("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleConfirmReverse(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reversingEntry) return;
+    setReversingBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/expenses/${reversingEntry.id}/reverse`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reverseReason }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to reverse entry");
+        return;
+      }
+      if (data.overview) {
+        setOverview(data.overview);
+      }
+      setReversingEntry(null);
+      setReverseReason("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reverse entry");
+    } finally {
+      setReversingBusy(false);
+    }
+  }
+
+  const filteredEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return overview.entries.filter((entry) => {
+      if (!includeVoided && entry.status === "void") return false;
+      if (typeFilter !== "all" && entry.entry_type !== typeFilter) return false;
+      if (filterBuildingId === "common" && entry.building_id !== null) return false;
+      if (
+        filterBuildingId !== "all" &&
+        filterBuildingId !== "common" &&
+        entry.building_id !== filterBuildingId
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.entry_number.toLowerCase().includes(q) ||
+        entry.title.toLowerCase().includes(q) ||
+        entry.category.toLowerCase().includes(q) ||
+        (entry.recipient_name?.toLowerCase().includes(q) ?? false) ||
+        (entry.building?.name.toLowerCase().includes(q) ?? false) ||
+        entry.recorded_by_name.toLowerCase().includes(q)
+      );
+    });
+  }, [overview.entries, includeVoided, typeFilter, filterBuildingId, search]);
+
+  const filteredOutflowPaise = useMemo(
+    () =>
+      filteredEntries.reduce(
+        (sum, e) => (e.status === "active" ? sum + Number(e.amount_paise) : sum),
+        0
+      ),
+    [filteredEntries]
+  );
+
+  const { summary } = overview;
+  const cashBase = Math.max(1, summary.cashCollectedPaise);
+  const expPct = Math.min(100, (summary.totalExpensesPaise / cashBase) * 100);
+  const hndPct = Math.min(100 - expPct, (summary.totalHandoversPaise / cashBase) * 100);
+  const inHandPct = Math.max(0, 100 - expPct - hndPct);
+
+  const presetCategories =
+    entryType === "handover" ? HANDOVER_CATEGORIES : EXPENSE_CATEGORIES;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Isolated Cash Book • Off-Dashboard"
+        title="Cash Expenses &amp; Handovers"
+        description="Cash payments collected act as your Main Cash Balance. Recording Expenses or Handovers deducts directly from Cash Balance without affecting Billing, Receipts, or Management Dashboard metrics."
+        actions={
+          <>
+            <StatusBadge label="Isolated from Reports" tone="teal" dot />
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
+              />
+              {refreshing ? "Refreshing..." : "Refresh Balance"}
+            </button>
+          </>
+        }
+      />
+
+      {overview.schemaMissing && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div>
+            <p className="font-bold">Cash Book migration needed on Supabase</p>
+            <p className="mt-0.5 text-amber-800">
+              Run{" "}
+              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono">
+                supabase/migrations/0010_cash_outflows.sql
+              </code>{" "}
+              inside Supabase SQL Editor to enable saving Expenses &amp; Cash Handovers. Your live Cash Collected inflow is already displayed below.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Hero Cash Vault Summary Card */}
+      <div className="relative overflow-hidden rounded-3xl border border-slate-800/90 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-7 text-white shadow-xl">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-teal-500/15 blur-3xl" />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/30 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+              <Wallet className="w-3 h-3" />
+              Available Cash Main Balance
+            </div>
+            <p
+              className={`font-display text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums ${
+                summary.availableCashBalancePaise < 0 ? "text-rose-300" : "text-white"
+              }`}
+            >
+              {formatINR(summary.availableCashBalancePaise)}
+            </p>
+            <p className="text-xs text-slate-300 tabular-nums">
+              Cash Collected ({formatINR(summary.cashCollectedPaise)}) − Expenses (
+              {formatINR(summary.totalExpensesPaise)}) − Handovers (
+              {formatINR(summary.totalHandoversPaise)})
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:min-w-[460px]">
+            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                <ArrowDownLeft className="w-3.5 h-3.5" />
+                Cash Inflow (+)
+              </p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums mt-1">
+                {formatINR(summary.cashCollectedPaise)}
+              </p>
+              <p className="text-[11px] text-emerald-200/80 mt-0.5">
+                {summary.cashReceiptsCount} cash receipts
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                Expenses (−)
+              </p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums mt-1">
+                {formatINR(summary.totalExpensesPaise)}
+              </p>
+              <p className="text-[11px] text-amber-200/80 mt-0.5">
+                {summary.activeExpensesCount} active entries
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-indigo-400/25 bg-indigo-500/10 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1">
+                <HandCoins className="w-3.5 h-3.5" />
+                Handovers (−)
+              </p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums mt-1">
+                {formatINR(summary.totalHandoversPaise)}
+              </p>
+              <p className="text-[11px] text-indigo-200/80 mt-0.5">
+                {summary.activeHandoversCount} handovers
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Utilization Progress Bar */}
+        <div className="relative mt-5 pt-4 border-t border-white/10 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+            <span>Cash Allocation Breakdown</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                In Hand ({Math.round(inHandPct)}%)
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                Expenses ({Math.round(expPct)}%)
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-indigo-400" />
+                Handovers ({Math.round(hndPct)}%)
+              </span>
+            </div>
+          </div>
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="bg-emerald-400 transition-all duration-500"
+              style={{ width: `${inHandPct}%` }}
+            />
+            <div
+              className="bg-amber-400 transition-all duration-500"
+              style={{ width: `${expPct}%` }}
+            />
+            <div
+              className="bg-indigo-400 transition-all duration-500"
+              style={{ width: `${hndPct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {successNotice && (
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+          <span>{successNotice}</span>
+        </div>
+      )}
+
+      {/* Main Two-Column Cash Book Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Record Expense or Handover Form */}
+        <SectionCard
+          className="lg:col-span-5"
+          title="Record Cash Deduction"
+          subtitle="Both Expenses and Cash Handovers subtract directly from Main Balance"
+        >
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Expense vs Handover Toggle */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+              <button
+                type="button"
+                onClick={() => switchEntryType("expense")}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-bold transition-all ${
+                  entryType === "expense"
+                    ? "bg-amber-600 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                Expense (−)
+              </button>
+              <button
+                type="button"
+                onClick={() => switchEntryType("handover")}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-bold transition-all ${
+                  entryType === "handover"
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <HandCoins className="w-3.5 h-3.5" />
+                Handover (−)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  Amount (₹) *
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  step="0.01"
+                  required
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  placeholder="e.g. 500"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  Date (IST)
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={entryDate}
+                  onChange={(e) => setEntryDate(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+            </div>
+
+            {/* Category Quick Chips */}
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Category
+              </label>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {presetCategories.map((c) => {
+                  const active = category === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setCategory(c)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? entryType === "handover"
+                            ? "bg-indigo-600 text-white"
+                            : "bg-amber-600 text-white"
+                          : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                {entryType === "handover"
+                  ? "Handover Description *"
+                  : "Expense Title / Particulars *"}
+              </label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={
+                  entryType === "handover"
+                    ? "e.g. Weekly cash handover to Owner"
+                    : "e.g. Staircase cleaning supplies / Motor repair"
+                }
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {entryType === "handover" ? "Handed Over To" : "Paid To (Vendor)"}
+                </label>
+                <input
+                  type="text"
+                  value={recipientName}
+                  onChange={(e) => setRecipientName(e.target.value)}
+                  placeholder={
+                    entryType === "handover" ? "Owner / Office name" : "Vendor / Staff name"
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  Building (Optional)
+                </label>
+                <select
+                  value={buildingId}
+                  onChange={(e) => setBuildingId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                >
+                  <option value="">Common / Portfolio</option>
+                  {overview.buildings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Notes (Optional)
+              </label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Bill/voucher ref or remarks"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+
+            {/* Live Balance Projection Preview */}
+            <div
+              className={`rounded-xl border p-3 text-xs space-y-1 tabular-nums ${
+                projectedBalancePaise < 0
+                  ? "border-rose-200 bg-rose-50/70 text-rose-900"
+                  : "border-slate-200 bg-slate-50 text-slate-700"
+              }`}
+            >
+              <div className="flex justify-between">
+                <span>Current Cash Main Balance</span>
+                <span className="font-semibold">
+                  {formatINR(summary.availableCashBalancePaise)}
+                </span>
+              </div>
+              {parsedAmountPaise > 0 && (
+                <div className="flex justify-between text-rose-700 font-medium">
+                  <span>
+                    {entryType === "handover" ? "Handover Deduction" : "Expense Deduction"}
+                  </span>
+                  <span>− {formatINR(parsedAmountPaise)}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-slate-200/80 pt-1.5 font-bold text-slate-900">
+                <span>Balance After Entry</span>
+                <span className={projectedBalancePaise < 0 ? "text-rose-700" : "text-teal-800"}>
+                  {formatINR(projectedBalancePaise)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting || overview.schemaMissing}
+              className={`w-full py-3 rounded-xl font-bold text-sm text-white shadow-sm transition-all disabled:opacity-50 ${
+                entryType === "handover"
+                  ? "bg-indigo-600 hover:bg-indigo-700"
+                  : "bg-amber-600 hover:bg-amber-700"
+              }`}
+            >
+              {submitting
+                ? "Saving..."
+                : entryType === "handover"
+                  ? `Record Cash Handover${parsedAmountPaise > 0 ? ` (− ${formatINR(parsedAmountPaise)})` : ""}`
+                  : `Record Cash Expense${parsedAmountPaise > 0 ? ` (− ${formatINR(parsedAmountPaise)})` : ""}`}
+            </button>
+          </form>
+        </SectionCard>
+
+        {/* Right: Outflow Ledger */}
+        <div className="lg:col-span-7 space-y-5">
+          <SectionCard
+            title={`Cash Outflows Register (${filteredEntries.length})`}
+            subtitle={`Active filtered total: − ${formatINR(filteredOutflowPaise)}`}
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "all", label: "All Outflows" },
+                  { id: "expense", label: "Expenses Only" },
+                  { id: "handover", label: "Handovers Only" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() =>
+                      setTypeFilter(t.id as "all" | "expense" | "handover")
+                    }
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      typeFilter === t.id
+                        ? "bg-slate-900 text-white"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setIncludeVoided((v) => !v)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    includeVoided
+                      ? "bg-rose-100 text-rose-800 border border-rose-200"
+                      : "border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                  }`}
+                >
+                  {includeVoided ? "Showing Voided" : "Show Voided"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <select
+                  value={filterBuildingId}
+                  onChange={(e) => setFilterBuildingId(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500"
+                >
+                  <option value="all">All Buildings &amp; Common</option>
+                  <option value="common">Common / Portfolio Only</option>
+                  {overview.buildings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search title, recipient, #, staff..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+              </div>
+
+              {filteredEntries.length === 0 ? (
+                <EmptyState
+                  icon={<Banknote className="w-5 h-5" />}
+                  title="No cash outflows recorded yet"
+                  description="Record an Expense or Cash Handover on the left to track deductions from your Cash Main Balance."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {filteredEntries.map((entry) => {
+                    const isHandover = entry.entry_type === "handover";
+                    const isVoid = entry.status === "void";
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`rounded-2xl border p-4 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isVoid
+                            ? "border-slate-200 bg-slate-50/70 opacity-75"
+                            : "border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-sm"
+                        }`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-slate-700">
+                              {entry.entry_number}
+                            </span>
+                            <StatusBadge
+                              label={isHandover ? "HANDOVER" : "EXPENSE"}
+                              tone={isHandover ? "indigo" : "amber"}
+                              dot={!isVoid}
+                            />
+                            {isVoid && <StatusBadge label="VOIDED" tone="rose" />}
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                              {entry.category}
+                            </span>
+                            {entry.building?.name && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                                <Building2 className="w-3 h-3" />
+                                {entry.building.name}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="font-display text-sm font-bold text-slate-900">
+                            {entry.title}
+                          </p>
+
+                          <p className="text-xs text-slate-500">
+                            {formatDateIST(entry.entry_date)} • Recorded by{" "}
+                            <strong className="text-slate-700">
+                              {entry.recorded_by_name}
+                            </strong>
+                            {entry.recipient_name
+                              ? ` • ${isHandover ? "Handed to" : "Paid to"}: ${entry.recipient_name}`
+                              : ""}
+                          </p>
+
+                          {entry.notes && (
+                            <p className="text-[11px] text-slate-500 italic">
+                              {entry.notes}
+                            </p>
+                          )}
+                          {isVoid && entry.void_reason && (
+                            <p className="text-[11px] text-rose-700">
+                              Void reason: {entry.void_reason}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                          <p
+                            className={`font-display text-base font-extrabold tabular-nums ${
+                              isVoid
+                                ? "line-through text-slate-400"
+                                : isHandover
+                                  ? "text-indigo-700"
+                                  : "text-amber-700"
+                            }`}
+                          >
+                            − {formatINR(entry.amount_paise)}
+                          </p>
+
+                          {canReverse && !isVoid && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReversingEntry(entry);
+                                setReverseReason("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Void
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </SectionCard>
+
+          {/* Cash Inflow Reference List */}
+          <SectionCard
+            title={`Recent Cash Receipts Feeding Main Balance (${summary.cashReceiptsCount} total)`}
+            subtitle="Read-only view of posted cash collections included in Main Balance"
+            noPadding
+          >
+            {overview.recentCashReceipts.length === 0 ? (
+              <div className="p-5 text-center text-xs text-slate-500">
+                No posted cash collections recorded yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-xs">
+                  <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-100">
+                    <tr>
+                      <th className="px-4 py-2.5">Receipt</th>
+                      <th className="px-4 py-2.5">Building • Unit</th>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Collector</th>
+                      <th className="px-4 py-2.5 text-right">Cash Inflow</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {overview.recentCashReceipts.map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 font-mono font-semibold text-slate-800">
+                          {r.receipt_number}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-700">
+                          {r.building?.name ?? "—"} • {r.unit?.unit_number ?? "—"}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-500">
+                          {formatDateIST(r.collection_date)}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-600">
+                          {r.collected_by_name}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold tabular-nums text-emerald-700">
+                          + {formatINR(r.amount_paise)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      </div>
+
+      {/* Void / Reverse Modal */}
+      {reversingEntry && (
+        <Modal
+          title={`Void ${reversingEntry.entry_number}?`}
+          subtitle={`${reversingEntry.title} • ${formatINR(reversingEntry.amount_paise)}`}
+          onClose={() => (reversingBusy ? null : setReversingEntry(null))}
+          maxWidth="max-w-md"
+        >
+          <form onSubmit={handleConfirmReverse} className="space-y-4 text-sm">
+            <p className="text-slate-600 text-xs sm:text-sm">
+              Voiding restores{" "}
+              <strong className="text-slate-900">
+                {formatINR(reversingEntry.amount_paise)}
+              </strong>{" "}
+              back into your Cash Main Balance. An audit note is kept on this voided record.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Void Reason (min 3 characters) *
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={reverseReason}
+                onChange={(e) => setReverseReason(e.target.value)}
+                placeholder="e.g. Duplicate entry or wrong amount"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={reversingBusy}
+                onClick={() => setReversingEntry(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={reversingBusy}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {reversingBusy ? "Voiding..." : "Confirm Void"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

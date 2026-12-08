@@ -33,6 +33,7 @@ async function setupPgWithMigrations() {
   const m7 = readFileSync(path.resolve("supabase/migrations/0007_seed_b_square.sql"), "utf8");
   const m8 = readFileSync(path.resolve("supabase/migrations/0008_admin_storage_stats.sql"), "utf8");
   const m9 = readFileSync(path.resolve("supabase/migrations/0009_rename_buildings.sql"), "utf8");
+  const m10 = readFileSync(path.resolve("supabase/migrations/0010_cash_outflows.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
@@ -43,6 +44,7 @@ async function setupPgWithMigrations() {
   await db.exec(m7);
   await db.exec(m8);
   await db.exec(m9);
+  await db.exec(m10);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -427,5 +429,93 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
     );
     expect(billsStat).toBeDefined();
     expect(Number(billsStat?.totalBytes)).toBeGreaterThan(0);
+
+    // 17. Test isolated Cash Book (Cash Main Balance, Expenses, Handovers & Dashboard isolation)
+    await db.query(
+      `SELECT * FROM public.record_collection($1, $2, $3, '2027-03-08', 100000, 'cash', NULL, $4, 'Test Collector', NULL, $5::jsonb)`,
+      [
+        "cash-receipt-1",
+        squareAId,
+        unitId,
+        adminId,
+        JSON.stringify([{ bill_id: slabBill.rows[0].bill_id, charge_head: "maintenance", amount_paise: 100000 }]),
+      ]
+    );
+    await db.query(
+      `SELECT * FROM public.record_collection($1, $2, $3, '2027-03-08', 50000, 'upi', 'UTR-500', $4, 'Test Collector', NULL, $5::jsonb)`,
+      [
+        "upi-receipt-1",
+        squareAId,
+        unitId,
+        adminId,
+        JSON.stringify([{ bill_id: slabBill.rows[0].bill_id, charge_head: "maintenance", amount_paise: 50000 }]),
+      ]
+    );
+
+    const dashboardSnapshotBefore = await db.query<{ posted_total: string }>(
+      `SELECT COALESCE(SUM(amount_paise), 0) AS posted_total FROM collections WHERE status = 'posted'`
+    );
+    const billsSnapshotBefore = await db.query<{ total_billed: string }>(
+      `SELECT COALESCE(SUM(total_current_paise), 0) AS total_billed FROM bills WHERE status <> 'void'`
+    );
+
+    const expRes = await db.query<{ entry_id: string; entry_number: string; already_existed: boolean }>(
+      `SELECT * FROM public.record_cash_outflow('exp-key-1', 'expense', '2027-03-09', 30000, $1, 'Cleaning', 'Staircase cleaning', 'Ramesh', 'Paid in cash', $2, 'Test Admin')`,
+      [squareAId, adminId]
+    );
+    expect(expRes.rows[0].entry_number.startsWith("EXP-202703-")).toBe(true);
+    expect(expRes.rows[0].already_existed).toBe(false);
+
+    // Idempotent repeat check on expense
+    const expDup = await db.query<{ entry_id: string; already_existed: boolean }>(
+      `SELECT entry_id, already_existed FROM public.record_cash_outflow('exp-key-1', 'expense', '2027-03-09', 30000, $1, 'Cleaning', 'Staircase cleaning', 'Ramesh', 'Paid in cash', $2, 'Test Admin')`,
+      [squareAId, adminId]
+    );
+    expect(expDup.rows[0].already_existed).toBe(true);
+
+    const hndRes = await db.query<{ entry_id: string; entry_number: string }>(
+      `SELECT entry_id, entry_number FROM public.record_cash_outflow('hnd-key-1', 'handover', '2027-03-09', 45000, NULL, 'Owner Handover', 'Weekly cash handover to Owner', 'Owner', NULL, $1, 'Test Admin')`,
+      [adminId]
+    );
+    expect(hndRes.rows[0].entry_number.startsWith("HND-202703-")).toBe(true);
+
+    // Verify Cash Main Balance = 100000 (cash only, NOT UPI) - 30000 (expense) - 45000 (handover) = 25000
+    const cashSummary = await db.query<{
+      cash_in: string;
+      exp_out: string;
+      hnd_out: string;
+    }>(`
+      SELECT
+        (SELECT COALESCE(SUM(amount_paise), 0) FROM collections WHERE payment_mode = 'cash' AND status = 'posted') AS cash_in,
+        (SELECT COALESCE(SUM(amount_paise), 0) FROM cash_outflows WHERE entry_type = 'expense' AND status = 'active') AS exp_out,
+        (SELECT COALESCE(SUM(amount_paise), 0) FROM cash_outflows WHERE entry_type = 'handover' AND status = 'active') AS hnd_out
+    `);
+    const cashBalance =
+      Number(cashSummary.rows[0].cash_in) -
+      Number(cashSummary.rows[0].exp_out) -
+      Number(cashSummary.rows[0].hnd_out);
+    expect(Number(cashSummary.rows[0].cash_in)).toBe(100000);
+    expect(cashBalance).toBe(25000);
+
+    // Verify Dashboard collections & bills are 100% untouched by expenses & handovers
+    const dashboardSnapshotAfter = await db.query<{ posted_total: string }>(
+      `SELECT COALESCE(SUM(amount_paise), 0) AS posted_total FROM collections WHERE status = 'posted'`
+    );
+    const billsSnapshotAfter = await db.query<{ total_billed: string }>(
+      `SELECT COALESCE(SUM(total_current_paise), 0) AS total_billed FROM bills WHERE status <> 'void'`
+    );
+    expect(dashboardSnapshotAfter.rows[0].posted_total).toBe(dashboardSnapshotBefore.rows[0].posted_total);
+    expect(billsSnapshotAfter.rows[0].total_billed).toBe(billsSnapshotBefore.rows[0].total_billed);
+
+    // Void the expense and verify Main Cash Balance restores to 55000 (100000 - 45000)
+    await db.query(
+      `SELECT public.reverse_cash_outflow($1, $2, 'Entered duplicate cleaning voucher')`,
+      [expRes.rows[0].entry_id, adminId]
+    );
+    const cashAfterVoid = await db.query<{ exp_out: string }>(
+      `SELECT COALESCE(SUM(amount_paise), 0) AS exp_out FROM cash_outflows WHERE entry_type = 'expense' AND status = 'active'`
+    );
+    expect(Number(cashAfterVoid.rows[0].exp_out)).toBe(0);
+    expect(100000 - Number(cashAfterVoid.rows[0].exp_out) - 45000).toBe(55000);
   });
 });

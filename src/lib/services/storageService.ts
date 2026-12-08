@@ -42,6 +42,7 @@ const CORE_TABLES = [
   "opening_balances",
   "collections",
   "collection_allocations",
+  "cash_outflows",
   "import_batches",
   "import_entries",
   "audit_logs",

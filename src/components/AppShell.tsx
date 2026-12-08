@@ -16,6 +16,7 @@ import {
   ReceiptText,
   Search,
   ShieldCheck,
+  Wallet,
   X,
 } from "lucide-react";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -57,22 +58,6 @@ export function AppShell({ profile, children }: AppShellProps) {
       show: true,
     },
     {
-      href: "/bill",
-      label: "Generate Bill",
-      shortLabel: "Bill",
-      group: "Operations",
-      icon: ReceiptText,
-      show: canBillOrImport,
-    },
-    {
-      href: "/bills",
-      label: "All Bills",
-      shortLabel: "Bills",
-      group: "Operations",
-      icon: Files,
-      show: true,
-    },
-    {
       href: "/collect",
       label: "Collect Payment",
       shortLabel: "Collect",
@@ -81,11 +66,35 @@ export function AppShell({ profile, children }: AppShellProps) {
       show: true,
     },
     {
+      href: "/expenses",
+      label: "Expenses & Handover",
+      shortLabel: "Expenses",
+      group: "Operations",
+      icon: Wallet,
+      show: true,
+    },
+    {
+      href: "/bill",
+      label: "Generate Bill",
+      shortLabel: "Bill",
+      group: "Operations",
+      icon: ReceiptText,
+      show: canBillOrImport,
+    },
+    {
       href: "/units",
       label: "Buildings & Units",
       shortLabel: "Units",
       group: "Portfolio & Data",
       icon: Building2,
+      show: true,
+    },
+    {
+      href: "/bills",
+      label: "All Bills",
+      shortLabel: "Bills",
+      group: "Operations",
+      icon: Files,
       show: true,
     },
     {
