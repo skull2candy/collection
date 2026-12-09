@@ -34,6 +34,7 @@ async function setupPgWithMigrations() {
   const m8 = readFileSync(path.resolve("supabase/migrations/0008_admin_storage_stats.sql"), "utf8");
   const m9 = readFileSync(path.resolve("supabase/migrations/0009_rename_buildings.sql"), "utf8");
   const m10 = readFileSync(path.resolve("supabase/migrations/0010_cash_outflows.sql"), "utf8");
+  const m11 = readFileSync(path.resolve("supabase/migrations/0011_multi_unit_batch.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
@@ -45,6 +46,7 @@ async function setupPgWithMigrations() {
   await db.exec(m8);
   await db.exec(m9);
   await db.exec(m10);
+  await db.exec(m11);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -517,5 +519,73 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
     );
     expect(Number(cashAfterVoid.rows[0].exp_out)).toBe(0);
     expect(100000 - Number(cashAfterVoid.rows[0].exp_out) - 45000).toBe(55000);
+
+    // 18. Test Multi-Unit & Multi-Month Batch Collection RPC (record_batch_collection)
+    const unit2Res = await db.query<{ id: string }>(
+      `INSERT INTO units (building_id, unit_number, unit_type, last_approved_reading)
+       VALUES ($1, 'TEST-102', 'flat', 500) RETURNING id`,
+      [squareAId]
+    );
+    const unit2Id = unit2Res.rows[0].id;
+    const u2Nov = await db.query<{ bill_id: string }>(
+      `SELECT bill_id FROM public.issue_bill($1, '2027-01', 500, 500, 0, 1000, 0, 100000, 0, 0, '2027-02-07', 20000, false, false, NULL, 'maintenance_only', false, NULL, $2, 'regular', NULL)`,
+      [unit2Id, adminId]
+    );
+    const u2Dec = await db.query<{ bill_id: string }>(
+      `SELECT bill_id FROM public.issue_bill($1, '2027-02', 500, 500, 0, 1000, 0, 100000, 0, 0, '2027-03-07', 20000, false, false, NULL, 'maintenance_only', false, NULL, $2, 'regular', NULL)`,
+      [unit2Id, adminId]
+    );
+    // Remaining balance on slabBill (unitId) is ₹2,400 total (160000 maint + 80000 elec) minus 150000 paid = 90000 (10000 maint + 80000 elec)
+    const batchId = "22222222-2222-4222-8222-222222222222";
+    const unitPaymentsPayload = [
+      {
+        building_id: squareAId,
+        unit_id: unitId,
+        amount_paise: 90000,
+        allocations: [
+          { bill_id: slabBill.rows[0].bill_id, charge_head: "maintenance", amount_paise: 10000 },
+          { bill_id: slabBill.rows[0].bill_id, charge_head: "electricity", amount_paise: 80000 },
+        ],
+      },
+      {
+        building_id: squareAId,
+        unit_id: unit2Id,
+        amount_paise: 200000,
+        allocations: [
+          { bill_id: u2Nov.rows[0].bill_id, charge_head: "maintenance", amount_paise: 100000 },
+          { bill_id: u2Dec.rows[0].bill_id, charge_head: "maintenance", amount_paise: 100000 },
+        ],
+      },
+    ];
+    const batchRes = await db.query<{
+      collection_id: string;
+      receipt_number: string;
+      unit_id: string;
+      amount_paise: string;
+      already_existed: boolean;
+    }>(
+      `SELECT * FROM public.record_batch_collection($1::uuid, 'batch-idem-1', '2027-03-10', 'upi', 'UTR-MULTI-99', $2, 'Test Collector', 'Multi-unit batch', $3::jsonb)`,
+      [batchId, adminId, JSON.stringify(unitPaymentsPayload)]
+    );
+    expect(batchRes.rows).toHaveLength(2);
+    expect(batchRes.rows.every((r) => !r.already_existed)).toBe(true);
+    const linkedBatch = await db.query<{ batch_id: string }>(
+      `SELECT batch_id FROM collections WHERE batch_id = $1`,
+      [batchId]
+    );
+    expect(linkedBatch.rows).toHaveLength(2);
+
+    const paidCheck = await db.query<{ status: string }>(
+      `SELECT status FROM bills WHERE id = ANY($1::uuid[])`,
+      [[slabBill.rows[0].bill_id, u2Nov.rows[0].bill_id, u2Dec.rows[0].bill_id]]
+    );
+    expect(paidCheck.rows.every((r) => r.status === "paid")).toBe(true);
+
+    // Retry batch idempotently
+    const batchRetry = await db.query<{ already_existed: boolean }>(
+      `SELECT already_existed FROM public.record_batch_collection($1::uuid, 'batch-idem-1', '2027-03-10', 'upi', 'UTR-MULTI-99', $2, 'Test Collector', 'Multi-unit batch', $3::jsonb)`,
+      [batchId, adminId, JSON.stringify(unitPaymentsPayload)]
+    );
+    expect(batchRetry.rows.every((r) => r.already_existed)).toBe(true);
   });
 });

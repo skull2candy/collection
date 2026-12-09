@@ -9,17 +9,21 @@ import {
   Eye,
   ImagePlus,
   IndianRupee,
+  Layers,
   MessageCircle,
   Plus,
   RotateCcw,
   Search,
   Share2,
+  Sparkles,
   Trash2,
   Upload,
   Users,
   X,
 } from "lucide-react";
+import { MultiPayPanel } from "@/components/MultiPayPanel";
 import { Modal, PageHeader, StatusBadge } from "@/components/ui";
+import { allocateLumpSumFIFO } from "@/lib/collections/multiUnitAllocator";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import {
@@ -98,6 +102,7 @@ function getRowScreenshots(c: {
 
 interface CollectionRow {
   id: string;
+  batch_id?: string | null;
   receipt_number: string;
   building_id?: string;
   unit_id?: string;
@@ -166,6 +171,11 @@ export function CollectorClient({
     initialTab,
     explicitTab
   );
+  const [collectMode, setCollectMode] = usePersistedState<"single" | "multi">(
+    "collect_entry_mode",
+    "single"
+  );
+  const [singleLumpSum, setSingleLumpSum] = useState("");
   const [pendingPayers, setPendingPayers] = useState<PendingPayerItem[]>(initialPendingPayers);
   const [collectedPayments, setCollectedPayments] =
     useState<CollectionRow[]>(initialCollectedPayments);
@@ -1388,6 +1398,9 @@ export function CollectorClient({
                         tone={c.status === "reversed" ? "rose" : "emerald"}
                         dot={c.status !== "reversed"}
                       />
+                      {c.batch_id && (
+                        <StatusBadge label="Combined Batch" tone="indigo" />
+                      )}
                       <span className="font-display text-xs font-bold text-slate-800">
                         {c.building?.name ?? ""} • {c.unit?.unit_number ?? ""}
                       </span>
@@ -1500,6 +1513,62 @@ export function CollectorClient({
 
       {activeTab === "collect" && (
         <>
+          {/* Single Unit vs Multi-Month / Multi-Unit Switcher */}
+          <div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 gap-1 shadow-xs">
+            <button
+              type="button"
+              onClick={() => setCollectMode("single")}
+              className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-1.5 transition-all ${
+                collectMode === "single"
+                  ? "bg-teal-700 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+            >
+              <IndianRupee className="w-3.5 h-3.5" />
+              Single Unit Payment
+            </button>
+            <button
+              type="button"
+              onClick={() => setCollectMode("multi")}
+              className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-1.5 transition-all ${
+                collectMode === "multi"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Multi-Month / Multi-Unit Pay
+            </button>
+          </div>
+
+          {collectMode === "multi" ? (
+            <MultiPayPanel
+              buildings={buildings}
+              units={units}
+              pendingPayers={pendingPayers}
+              collectorName={collectorName}
+              screenshotDbConfigured={screenshotDbConfigured}
+              onShareOrDownloadReceiptPng={(cid, rnum, m) =>
+                shareOrDownloadReceiptPng(cid, rnum, m)
+              }
+              onBatchRecorded={async () => {
+                await loadUnitCharges(activeUnitId);
+                fetch("/api/collections/pending")
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((d) => {
+                    if (d?.pendingPayers) setPendingPayers(d.pendingPayers);
+                  })
+                  .catch(() => {});
+                fetch("/api/collections")
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((d) => {
+                    if (d?.collections) setCollectedPayments(d.collections);
+                  })
+                  .catch(() => {});
+              }}
+            />
+          ) : (
+            <>
           {/* Receipt Success Banner */}
       {receiptResult && (
         <div className="bg-emerald-900 text-white rounded-2xl p-5 shadow-md space-y-3">
@@ -1690,6 +1759,112 @@ export function CollectorClient({
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Multi-Month Auto-Fill & Lump-Sum Split Strip */}
+            {(unpaidBills.length > 0 || unpaidOpenings.length > 0) && (() => {
+              const totalUnitDue =
+                unpaidBills.reduce((s, x) => s + x.totalRem, 0) +
+                unpaidOpenings.reduce((s, x) => s + x.rem, 0);
+              const uObj = buildingUnits.find((u) => u.id === activeUnitId);
+              return (
+                <div className="rounded-xl border border-teal-200/90 bg-teal-50/60 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-teal-950 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+                      {unpaidBills.length > 1
+                        ? `Multi-Month Dues (${unpaidBills.length} unpaid bills • ${formatINR(totalUnitDue)})`
+                        : `Total Unit Balance: ${formatINR(totalUnitDue)}`}
+                    </span>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: Record<string, string> = {};
+                          for (const x of unpaidBills) {
+                            if (x.maintRem > 0) next[`bill:${x.id}:maintenance`] = String(x.maintRem / 100);
+                            if (x.elecRem > 0) next[`bill:${x.id}:electricity`] = String(x.elecRem / 100);
+                            if (x.adjRem > 0) next[`bill:${x.id}:adjustment`] = String(x.adjRem / 100);
+                          }
+                          for (const ob of unpaidOpenings) {
+                            if (ob.rem > 0) next[`ob:${ob.id}`] = String(ob.rem / 100);
+                          }
+                          setAllocInputs(next);
+                        }}
+                        className="rounded-lg bg-teal-700 hover:bg-teal-800 px-3 py-1 text-[11px] font-bold text-white"
+                      >
+                        Fill All ({formatINR(totalUnitDue)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAllocInputs({});
+                          setSingleLumpSum("");
+                        }}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  {unpaidBills.length + unpaidOpenings.length > 1 && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={1}
+                        step="0.01"
+                        value={singleLumpSum}
+                        onChange={(e) => setSingleLumpSum(e.target.value)}
+                        placeholder="Enter lump sum ₹ to auto-split oldest month first..."
+                        className="flex-1 px-3 py-1.5 rounded-lg border border-teal-300 bg-white text-xs font-bold text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          let lump = 0;
+                          try {
+                            lump = rupeesToPaise(singleLumpSum || "0");
+                          } catch {
+                            lump = 0;
+                          }
+                          if (lump <= 0) return;
+                          const allocated = allocateLumpSumFIFO({
+                            bills: unpaidBills.map((x) => ({
+                              id: x.id,
+                              unitId: activeUnitId,
+                              buildingId: activeBuildingId,
+                              buildingName: activeBuildingName ?? "Building",
+                              unitNumber: uObj?.unit_number ?? "Unit",
+                              billNumber: x.bill_number,
+                              billingPeriod: x.billing_period,
+                              maintRem: x.maintRem,
+                              elecRem: x.elecRem,
+                              adjRem: x.adjRem,
+                              totalRem: x.totalRem,
+                            })),
+                            openings: unpaidOpenings.map((ob) => ({
+                              id: ob.id,
+                              unitId: activeUnitId,
+                              buildingId: activeBuildingId,
+                              buildingName: activeBuildingName ?? "Building",
+                              unitNumber: uObj?.unit_number ?? "Unit",
+                              sourcePeriod: ob.source_period,
+                              verificationStatus: ob.verification_status,
+                              rem: ob.rem,
+                            })),
+                            lumpSumPaise: lump,
+                            priority: "oldest_first",
+                          });
+                          setAllocInputs(allocated.inputs);
+                        }}
+                        className="rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-[11px] font-bold text-white shrink-0"
+                      >
+                        Split Oldest Month First
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {unpaidBills.map((b) => {
               const maintPay = (() => {
                 try {
@@ -2177,6 +2352,8 @@ export function CollectorClient({
           </div>
         </div>
       )}
+            </>
+          )}
         </>
       )}
 
