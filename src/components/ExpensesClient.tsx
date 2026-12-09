@@ -11,10 +11,13 @@ import {
   Copy,
   HandCoins,
   Info,
+  Plus,
   Receipt,
   RefreshCw,
   RotateCcw,
   Search,
+  ShoppingBag,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import {
@@ -26,10 +29,11 @@ import {
 } from "@/components/ui";
 import { formatDateIST, todayIST } from "@/lib/dates";
 import { formatINR, rupeesToPaise } from "@/lib/money";
-import type {
-  CashBookOverview,
-  CashOutflowEntry,
-  CashOutflowType,
+import {
+  type CashBookOverview,
+  type CashOutflowEntry,
+  type CashOutflowType,
+  computeSuppliesBillLineItems,
 } from "@/lib/services/expenseService";
 import type { UserRole } from "@/types/domain";
 
@@ -50,6 +54,26 @@ const HANDOVER_CATEGORIES = [
   "Manager Handover",
   "Other Handover",
 ];
+
+const PRODUCT_UNITS = ["pcs", "ltr", "kg", "box", "pack", "mtr", "set"];
+
+interface DraftLineItem {
+  id: string;
+  productName: string;
+  quantity: string;
+  unit: string;
+  unitPriceRupees: string;
+}
+
+function createEmptyLineItem(): DraftLineItem {
+  return {
+    id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    productName: "",
+    quantity: "1",
+    unit: "pcs",
+    unitPriceRupees: "",
+  };
+}
 
 const CASH_OUTFLOWS_SETUP_SQL = `-- Isolated Cash Book & Outflows (Expenses & Cash Handovers)
 CREATE SEQUENCE IF NOT EXISTS public.cash_outflow_seq START 1;
@@ -211,6 +235,16 @@ export function ExpensesClient({
   const [title, setTitle] = useState<string>("");
   const [recipientName, setRecipientName] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
+  const [manualItemized, setManualItemized] = useState(false);
+  const [lineItems, setLineItems] = useState<DraftLineItem[]>([
+    {
+      id: "item-initial-1",
+      productName: "",
+      quantity: "1",
+      unit: "pcs",
+      unitPriceRupees: "",
+    },
+  ]);
   const [idempotencyKey, setIdempotencyKey] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -246,9 +280,13 @@ export function ExpensesClient({
     setCategory(
       nextType === "handover" ? HANDOVER_CATEGORIES[0] : EXPENSE_CATEGORIES[0]
     );
+    setManualItemized(false);
     setIdempotencyKey("");
     setError(null);
   }
+
+  const isItemizedMode =
+    entryType === "expense" && (category === "Supplies" || manualItemized);
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -278,15 +316,49 @@ export function ExpensesClient({
     }
   }, [amountInput]);
 
+  const itemizedCalculation = useMemo(() => {
+    const parsedRows = lineItems.map((row) => {
+      const qty = Number(row.quantity || 0);
+      let pricePaise = 0;
+      try {
+        if (row.unitPriceRupees.trim()) {
+          pricePaise = rupeesToPaise(row.unitPriceRupees);
+        }
+      } catch {
+        pricePaise = 0;
+      }
+      return {
+        productName: row.productName,
+        quantity: Number.isFinite(qty) ? qty : 0,
+        unit: row.unit,
+        unitPricePaise: pricePaise,
+      };
+    });
+    return computeSuppliesBillLineItems(parsedRows);
+  }, [lineItems]);
+
+  const effectiveAmountPaise = isItemizedMode
+    ? itemizedCalculation.totalPaise
+    : parsedAmountPaise;
+
   const projectedBalancePaise =
-    overview.summary.availableCashBalancePaise - parsedAmountPaise;
+    overview.summary.availableCashBalancePaise - effectiveAmountPaise;
+
+  function updateLineItem(id: string, patch: Partial<DraftLineItem>) {
+    setLineItems((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  }
 
   async function submitOutflowRequest(): Promise<boolean> {
-    if (parsedAmountPaise <= 0) {
+    if (isItemizedMode) {
+      if (itemizedCalculation.items.length === 0 || effectiveAmountPaise <= 0) {
+        setError("Add at least one product with quantity and unit price.");
+        return false;
+      }
+    } else if (effectiveAmountPaise <= 0) {
       setError("Enter a valid positive INR amount.");
       return false;
     }
-    if (!title.trim()) {
+    if (!isItemizedMode && !title.trim()) {
       setError(
         entryType === "handover"
           ? "Enter a brief description for this cash handover."
@@ -309,12 +381,13 @@ export function ExpensesClient({
           idempotencyKey: reqKey,
           entryType,
           entryDate,
-          amountPaise: parsedAmountPaise,
+          amountPaise: effectiveAmountPaise,
           buildingId: buildingId || null,
           category: category.trim() || (entryType === "handover" ? "Owner Handover" : "Misc"),
-          title: title.trim(),
+          title: title.trim() || undefined,
           recipientName: recipientName.trim() || null,
           notes: notes.trim() || null,
+          lineItems: isItemizedMode ? itemizedCalculation.items : undefined,
         }),
       });
       const data = await res.json();
@@ -336,12 +409,13 @@ export function ExpensesClient({
       }
       setShowSetupModal(false);
       setSuccessNotice(
-        `${entryType === "handover" ? "Cash Handover" : "Expense"} ${data.entryNumber} saved (${formatINR(parsedAmountPaise)} deducted from Cash Main Balance).`
+        `${entryType === "handover" ? "Cash Handover" : isItemizedMode ? "Supplies Bill" : "Expense"} ${data.entryNumber} saved (${formatINR(effectiveAmountPaise)} deducted from Cash Main Balance).`
       );
       setAmountInput("");
       setTitle("");
       setRecipientName("");
       setNotes("");
+      setLineItems([createEmptyLineItem()]);
       setIdempotencyKey("");
       return true;
     } catch (err) {
@@ -633,19 +707,28 @@ export function ExpensesClient({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                  Amount (₹) *
+                  {isItemizedMode ? "Bill Total (Auto)" : "Amount (₹) *"}
                 </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="1"
-                  step="0.01"
-                  required
-                  value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
-                  placeholder="e.g. 500"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
+                {isItemizedMode ? (
+                  <div className="w-full px-3 py-2.5 rounded-xl border border-amber-200 bg-amber-50/70 text-sm font-extrabold text-amber-900 tabular-nums flex items-center justify-between">
+                    <span>{formatINR(effectiveAmountPaise)}</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-700">
+                      {itemizedCalculation.items.length} item{itemizedCalculation.items.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                ) : (
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="1"
+                    step="0.01"
+                    required
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    placeholder="e.g. 500"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
@@ -687,23 +770,187 @@ export function ExpensesClient({
                   );
                 })}
               </div>
+              {entryType === "expense" && category !== "Supplies" && (
+                <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualItemized}
+                    onChange={(e) => setManualItemized(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Itemized product bill (Product × Qty × Price)
+                </label>
+              )}
             </div>
+
+            {/* Itemized Supplies / Product Bill Builder */}
+            {isItemizedMode && (
+              <div className="rounded-2xl border border-amber-200/90 bg-amber-50/40 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+                    <ShoppingBag className="w-4 h-4 text-amber-700" />
+                    <span>Supplies Itemized Bill (Qty × Price)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLineItems((prev) => [...prev, createEmptyLineItem()])}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Product
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {lineItems.map((row, idx) => {
+                    const qty = Number(row.quantity || 0);
+                    let unitPricePaise = 0;
+                    try {
+                      if (row.unitPriceRupees.trim()) {
+                        unitPricePaise = rupeesToPaise(row.unitPriceRupees);
+                      }
+                    } catch {
+                      unitPricePaise = 0;
+                    }
+                    const rowAmt =
+                      Number.isFinite(qty) && qty > 0 && unitPricePaise > 0
+                        ? Math.round(qty * unitPricePaise)
+                        : 0;
+
+                    return (
+                      <div
+                        key={row.id}
+                        className="rounded-xl border border-amber-200/80 bg-white p-2.5 space-y-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-bold text-slate-400 w-4 shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            required
+                            value={row.productName}
+                            onChange={(e) =>
+                              updateLineItem(row.id, { productName: e.target.value })
+                            }
+                            placeholder="Product name (e.g. LED Bulb 12W)"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                          {lineItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLineItems((prev) => prev.filter((r) => r.id !== row.id))
+                              }
+                              title="Remove product"
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-12 gap-2 items-center">
+                          <div className="col-span-3">
+                            <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">
+                              Qty
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0.01"
+                              step="any"
+                              required
+                              value={row.quantity}
+                              onChange={(e) =>
+                                updateLineItem(row.id, { quantity: e.target.value })
+                              }
+                              className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-900"
+                            />
+                          </div>
+                          <div className="col-span-3">
+                            <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">
+                              Unit
+                            </label>
+                            <select
+                              value={row.unit}
+                              onChange={(e) =>
+                                updateLineItem(row.id, { unit: e.target.value })
+                              }
+                              className="w-full px-1.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
+                            >
+                              {PRODUCT_UNITS.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="col-span-3">
+                            <label className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">
+                              Price (₹)
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0.01"
+                              step="0.01"
+                              required
+                              value={row.unitPriceRupees}
+                              onChange={(e) =>
+                                updateLineItem(row.id, {
+                                  unitPriceRupees: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-900"
+                            />
+                          </div>
+                          <div className="col-span-3 text-right">
+                            <span className="block text-[9px] font-bold uppercase text-slate-400 mb-0.5">
+                              Amount
+                            </span>
+                            <span className="text-xs font-extrabold text-amber-800 tabular-nums">
+                              {formatINR(rowAmt)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between border-t border-amber-200/80 pt-2 text-xs">
+                  <span className="font-semibold text-amber-900">
+                    Bill Total ({itemizedCalculation.items.length} valid item
+                    {itemizedCalculation.items.length === 1 ? "" : "s"})
+                  </span>
+                  <span className="font-display text-sm font-extrabold text-amber-950 tabular-nums">
+                    {formatINR(itemizedCalculation.totalPaise)}
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                 {entryType === "handover"
                   ? "Handover Description *"
-                  : "Expense Title / Particulars *"}
+                  : isItemizedMode
+                    ? "Bill Title / Invoice Name (Optional)"
+                    : "Expense Title / Particulars *"}
               </label>
               <input
                 type="text"
-                required
+                required={!isItemizedMode}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={
                   entryType === "handover"
                     ? "e.g. Weekly cash handover to Owner"
-                    : "e.g. Staircase cleaning supplies / Motor repair"
+                    : isItemizedMode
+                      ? "Auto-fills from products if left blank"
+                      : "e.g. Staircase cleaning supplies / Motor repair"
                 }
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
@@ -770,12 +1017,12 @@ export function ExpensesClient({
                   {formatINR(summary.availableCashBalancePaise)}
                 </span>
               </div>
-              {parsedAmountPaise > 0 && (
+              {effectiveAmountPaise > 0 && (
                 <div className="flex justify-between text-rose-700 font-medium">
                   <span>
                     {entryType === "handover" ? "Handover Deduction" : "Expense Deduction"}
                   </span>
-                  <span>− {formatINR(parsedAmountPaise)}</span>
+                  <span>− {formatINR(effectiveAmountPaise)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-slate-200/80 pt-1.5 font-bold text-slate-900">
@@ -811,8 +1058,10 @@ export function ExpensesClient({
               {submitting
                 ? "Saving..."
                 : entryType === "handover"
-                  ? `Record Cash Handover${parsedAmountPaise > 0 ? ` (− ${formatINR(parsedAmountPaise)})` : ""}`
-                  : `Record Cash Expense${parsedAmountPaise > 0 ? ` (− ${formatINR(parsedAmountPaise)})` : ""}`}
+                  ? `Record Cash Handover${effectiveAmountPaise > 0 ? ` (− ${formatINR(effectiveAmountPaise)})` : ""}`
+                  : isItemizedMode
+                    ? `Save Supplies Bill${effectiveAmountPaise > 0 ? ` (− ${formatINR(effectiveAmountPaise)})` : ""}`
+                    : `Record Cash Expense${effectiveAmountPaise > 0 ? ` (− ${formatINR(effectiveAmountPaise)})` : ""}`}
             </button>
           </form>
         </SectionCard>
@@ -945,6 +1194,39 @@ export function ExpensesClient({
                             <p className="text-[11px] text-slate-500 italic">
                               {entry.notes}
                             </p>
+                          )}
+                          {Array.isArray(entry.line_items) && entry.line_items.length > 0 && (
+                            <div className="mt-2 overflow-hidden rounded-xl border border-amber-200/80 bg-amber-50/35">
+                              <table className="w-full text-[11px]">
+                                <thead className="bg-amber-100/60 text-[10px] font-bold uppercase text-amber-900">
+                                  <tr>
+                                    <th className="px-2.5 py-1.5 text-left">Product</th>
+                                    <th className="px-2.5 py-1.5 text-right">Qty</th>
+                                    <th className="px-2.5 py-1.5 text-right">Price</th>
+                                    <th className="px-2.5 py-1.5 text-right">Amount</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-amber-100">
+                                  {entry.line_items.map((item, liIdx) => (
+                                    <tr key={liIdx}>
+                                      <td className="px-2.5 py-1.5 font-semibold text-slate-800">
+                                        {item.productName}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
+                                        {item.quantity}
+                                        {item.unit ? ` ${item.unit}` : ""}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
+                                        {formatINR(item.unitPricePaise)}
+                                      </td>
+                                      <td className="px-2.5 py-1.5 text-right font-bold tabular-nums text-slate-900">
+                                        {formatINR(item.amountPaise)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
                           )}
                           {isVoid && entry.void_reason && (
                             <p className="text-[11px] text-rose-700">

@@ -3,6 +3,46 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type CashOutflowType = "expense" | "handover";
 export type CashOutflowStatus = "active" | "void";
 
+export interface ExpenseLineItem {
+  productName: string;
+  quantity: number;
+  unit?: string | null;
+  unitPricePaise: number;
+  amountPaise: number;
+}
+
+export function computeSuppliesBillLineItems(
+  rawItems: Array<{
+    productName: string;
+    quantity: number;
+    unit?: string | null;
+    unitPricePaise: number;
+  }>
+): {
+  items: ExpenseLineItem[];
+  totalPaise: number;
+} {
+  const items: ExpenseLineItem[] = [];
+  let totalPaise = 0;
+  for (const row of rawItems) {
+    const qty = Number(row.quantity);
+    const price = Math.round(Number(row.unitPricePaise));
+    const amt = Math.round(qty * price);
+    if (!row.productName.trim() || !Number.isFinite(qty) || qty <= 0 || price <= 0 || amt <= 0) {
+      continue;
+    }
+    items.push({
+      productName: row.productName.trim(),
+      quantity: Math.round(qty * 1000) / 1000,
+      unit: row.unit?.trim() || null,
+      unitPricePaise: price,
+      amountPaise: amt,
+    });
+    totalPaise += amt;
+  }
+  return { items, totalPaise };
+}
+
 export interface CashOutflowEntry {
   id: string;
   entry_number: string;
@@ -14,6 +54,7 @@ export interface CashOutflowEntry {
   title: string;
   recipient_name: string | null;
   notes: string | null;
+  line_items?: ExpenseLineItem[] | null;
   status: CashOutflowStatus;
   recorded_by: string | null;
   recorded_by_name: string;

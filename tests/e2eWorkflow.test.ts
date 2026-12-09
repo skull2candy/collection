@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { generateInDepthWorkbookXlsx, generateReportXlsx } from "../src/lib/excel/reportExporter";
 import { generateBillPdf, generateReceiptPdf } from "../src/lib/pdf/generators";
 import { calculateElectricityWithSlabs, computeBillDraft } from "../src/lib/services/billingService";
+import { computeSuppliesBillLineItems } from "../src/lib/services/expenseService";
 import { buildRegularWhatsAppChatUrl, normalizeWhatsAppNumber } from "../src/lib/whatsapp";
 
 async function setupPgWithMigrations() {
@@ -35,6 +36,7 @@ async function setupPgWithMigrations() {
   const m9 = readFileSync(path.resolve("supabase/migrations/0009_rename_buildings.sql"), "utf8");
   const m10 = readFileSync(path.resolve("supabase/migrations/0010_cash_outflows.sql"), "utf8");
   const m11 = readFileSync(path.resolve("supabase/migrations/0011_multi_unit_batch.sql"), "utf8");
+  const m12 = readFileSync(path.resolve("supabase/migrations/0012_expense_line_items.sql"), "utf8");
 
   await db.exec(m1);
   await db.exec(m2);
@@ -47,6 +49,7 @@ async function setupPgWithMigrations() {
   await db.exec(m9);
   await db.exec(m10);
   await db.exec(m11);
+  await db.exec(m12);
 
   // Create an admin user in auth.users (trigger auto-creates profile)
   const adminId = "11111111-1111-4111-8111-111111111111";
@@ -587,5 +590,27 @@ describe("End-to-End Billing, Partial Payment Allocation, PDF, WhatsApp & XLSX E
       [batchId, adminId, JSON.stringify(unitPaymentsPayload)]
     );
     expect(batchRetry.rows.every((r) => r.already_existed)).toBe(true);
+
+    // 19. Test itemized Supplies bill calculation & line_items JSONB persistence
+    const suppliesCalc = computeSuppliesBillLineItems([
+      { productName: "LED Bulb 12W", quantity: 2, unit: "pcs", unitPricePaise: 25000 },
+      { productName: "Floor Cleaner", quantity: 1.5, unit: "ltr", unitPricePaise: 40000 },
+    ]);
+    expect(suppliesCalc.items).toHaveLength(2);
+    expect(suppliesCalc.items[0].amountPaise).toBe(50000);
+    expect(suppliesCalc.items[1].amountPaise).toBe(60000);
+    expect(suppliesCalc.totalPaise).toBe(110000);
+
+    const supRes = await db.query<{ entry_id: string }>(
+      `SELECT entry_id FROM public.record_cash_outflow('sup-key-1', 'expense', '2027-03-11', $1, $2, 'Supplies', 'Monthly Cleaning & Lights', 'Hardware Mart', NULL, $3, 'Test Admin', $4::jsonb)`,
+      [suppliesCalc.totalPaise, squareAId, adminId, JSON.stringify(suppliesCalc.items)]
+    );
+    const savedSup = await db.query<{ amount_paise: string; line_items: typeof suppliesCalc.items }>(
+      `SELECT amount_paise, line_items FROM cash_outflows WHERE id = $1`,
+      [supRes.rows[0].entry_id]
+    );
+    expect(Number(savedSup.rows[0].amount_paise)).toBe(110000);
+    expect(savedSup.rows[0].line_items).toHaveLength(2);
+    expect(savedSup.rows[0].line_items[1].productName).toBe("Floor Cleaner");
   });
 });
