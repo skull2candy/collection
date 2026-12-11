@@ -63,36 +63,24 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-950 flex items-center justify-center p-4 sm:p-6">
-      {/* Ambient architectural lighting */}
-      <div className="pointer-events-none absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-teal-500/20 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-40 right-1/4 h-96 w-96 rounded-full bg-emerald-500/15 blur-3xl" />
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.06]"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)",
-          backgroundSize: "40px 40px",
-        }}
-      />
-
-      <div className="animate-fade-up relative w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 overflow-hidden rounded-3xl border border-slate-800/90 bg-slate-900/90 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.7)] backdrop-blur-xl">
-        {/* Left Portfolio Overview Panel */}
-        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/90 p-8 text-slate-100 border-r border-slate-800/90">
+    <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-4 sm:p-6">
+      <div className="animate-fade-up w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 overflow-hidden rounded-2xl border border-[#E5EAF0] bg-white shadow-sm">
+        {/* Left Portfolio Overview Panel (#101B2D) */}
+        <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-[#101B2D] p-8 text-white">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-teal-300">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#6EE7B7]">
               <Shield className="w-3.5 h-3.5" />
               Operations Portal
             </div>
-            <h2 className="font-display mt-5 text-2xl font-extrabold tracking-tight text-white">
+            <h2 className="font-display mt-5 text-2xl font-bold tracking-tight text-white">
               Building Billing &amp; Collections
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+            <p className="mt-2 text-sm leading-relaxed text-white/70">
               Unified electricity metering, maintenance billing, payment verification, and INR executive reporting.
             </p>
 
             <div className="mt-6">
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-teal-300/80 mb-2.5 flex items-center gap-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#6EE7B7] mb-2.5 flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3" />
                 Managed Properties ({PORTFOLIO_BUILDINGS.length})
               </p>
@@ -100,7 +88,7 @@ export default function LoginPage() {
                 {PORTFOLIO_BUILDINGS.map((b) => (
                   <span
                     key={b}
-                    className="rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-slate-200"
+                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white/85"
                   >
                     {b}
                   </span>
@@ -109,21 +97,21 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="space-y-2.5 my-6 pt-6 border-t border-slate-800/80">
+          <div className="space-y-2.5 my-6 pt-6 border-t border-white/10">
             {[
               "Instant bill generation with free-unit slabs & PNG sharing",
               "Mandatory payment screenshots for UPI, Bank & Cheque",
               "Real-time collector ledger & 8-sheet Excel analytics",
             ].map((point) => (
-              <div key={point} className="flex items-start gap-2.5 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+              <div key={point} className="flex items-start gap-2.5 text-xs text-white/75">
+                <CheckCircle2 className="w-4 h-4 text-[#16A36A] shrink-0 mt-0.5" />
                 <span>{point}</span>
               </div>
             ))}
           </div>
 
-          <p className="text-[11px] text-slate-400 flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          <p className="text-[11px] text-white/60 flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#16A36A]" />
             Currency: INR (₹) • Timezone: Asia/Kolkata
           </p>
         </div>
@@ -131,21 +119,21 @@ export default function LoginPage() {
         {/* Right Sign-In Form */}
         <div className="lg:col-span-7 bg-white p-6 sm:p-10 flex flex-col justify-center">
           <div className="flex items-center gap-3.5 mb-7">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 text-white flex items-center justify-center shadow-[0_6px_20px_-4px_rgba(15,118,110,0.45)]">
-              <Building2 className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-xl bg-[#16856B] text-white flex items-center justify-center shadow-xs">
+              <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-[#172033]">
                 Staff Sign In
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#718096]">
                 Access your assigned billing &amp; collection workspace
               </p>
             </div>
           </div>
 
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+            <div className="mb-5 p-3.5 rounded-xl bg-[#DC5252]/10 border border-[#DC5252]/30 text-[#DC5252] text-sm">
               {error}
             </div>
           )}
@@ -207,7 +195,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-teal-700 to-teal-600 hover:from-teal-800 hover:to-teal-700 active:scale-[0.99] disabled:opacity-60 text-white font-semibold text-sm shadow-[0_6px_18px_-4px_rgba(15,118,110,0.45)] transition-all"
+              className="w-full mt-2 min-h-11 py-2.5 rounded-lg bg-[#16856B] hover:bg-[#126D58] active:scale-[0.99] disabled:opacity-60 text-white font-semibold text-sm shadow-xs transition-colors"
             >
               {loading ? "Signing in..." : "Sign In to Workspace"}
             </button>

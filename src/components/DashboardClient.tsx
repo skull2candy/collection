@@ -17,7 +17,14 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { PageHeader, SectionCard, StatCard, StatusBadge } from "@/components/ui";
+import {
+  Button,
+  PageHeader,
+  SectionCard,
+  StatCard,
+  StatusBadge,
+} from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import {
@@ -143,6 +150,7 @@ export function DashboardClient({
   const [loading, setLoading] = useState(false);
   const [exportingPng, setExportingPng] = useState<"pending" | "collected" | null>(null);
   const [activeModeKey, setActiveModeKey] = useState<string | null>(null);
+  const { pushToast } = useToast();
 
   async function handleExportDashboardPng(kind: "pending" | "collected") {
     setExportingPng(kind);
@@ -172,6 +180,11 @@ export function DashboardClient({
           })),
         });
         downloadPngBlob(blob, `pending-payments-${slug}-${todayIST()}.png`);
+        pushToast({
+          title: "Pending Dues PNG exported",
+          description: scopeLabel,
+          tone: "success",
+        });
       } else {
         const blob = await renderBuildingCollectedPngBlob({
           scopeLabel,
@@ -192,7 +205,18 @@ export function DashboardClient({
           })),
         });
         downloadPngBlob(blob, `collected-payments-${slug}-${todayIST()}.png`);
+        pushToast({
+          title: "Collected Receipts PNG exported",
+          description: scopeLabel,
+          tone: "success",
+        });
       }
+    } catch {
+      pushToast({
+        title: "PNG export failed",
+        description: "Please try again.",
+        tone: "error",
+      });
     } finally {
       setExportingPng(null);
     }
@@ -229,11 +253,14 @@ export function DashboardClient({
       const res = await fetch(`/api/reports${qs ? `?${qs}` : ""}`);
       if (res.ok) {
         setData(await res.json());
+        pushToast({ title: "Dashboard metrics refreshed", tone: "info" });
+      } else {
+        pushToast({ title: "Could not refresh metrics", tone: "error" });
       }
     } finally {
       setLoading(false);
     }
-  }, [buildQueryString]);
+  }, [buildQueryString, pushToast]);
 
   const skippedInitialFetchRef = useRef(false);
 
@@ -290,33 +317,33 @@ export function DashboardClient({
       key: "upi",
       label: "UPI",
       paise: modeTotals.upiPaise,
-      stroke: "#10b981",
-      bar: "bg-emerald-500",
-      dot: "bg-emerald-500",
+      stroke: "#16A36A",
+      bar: "bg-[#16A36A]",
+      dot: "bg-[#16A36A]",
     },
     {
       key: "cash",
       label: "Cash",
       paise: modeTotals.cashPaise,
-      stroke: "#0d9488",
-      bar: "bg-teal-600",
-      dot: "bg-teal-600",
+      stroke: "#16856B",
+      bar: "bg-[#16856B]",
+      dot: "bg-[#16856B]",
     },
     {
       key: "bank_transfer",
       label: "Bank Transfer",
       paise: modeTotals.bankTransferPaise,
-      stroke: "#6366f1",
-      bar: "bg-indigo-500",
-      dot: "bg-indigo-500",
+      stroke: "#64748B",
+      bar: "bg-[#64748B]",
+      dot: "bg-[#64748B]",
     },
     {
       key: "cheque",
       label: "Cheque",
       paise: modeTotals.chequePaise,
-      stroke: "#f59e0b",
-      bar: "bg-amber-500",
-      dot: "bg-amber-500",
+      stroke: "#E5A13A",
+      bar: "bg-[#E5A13A]",
+      dot: "bg-[#E5A13A]",
     },
   ];
   const donutRadius = 46;
@@ -334,52 +361,58 @@ export function DashboardClient({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Executive Overview • INR"
+        eyebrow="Operations • Financial Overview (INR)"
         title="Management Dashboard & Reports"
-        description="Live billing, collections, building drill-downs, overdue watchlist, and 8-sheet Excel export."
+        description="Live billing, collections, building drill-downs, overdue watchlist, and multi-sheet Excel export."
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/collect?tab=pending"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 transition-colors"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#16856B]/25 bg-[#16856B]/10 px-3 py-1.5 text-xs font-semibold text-[#16856B] hover:bg-[#16856B]/15 transition-colors"
             >
               <Users className="w-3.5 h-3.5" />
               Who Needs to Pay
             </Link>
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               onClick={refreshData}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-xs transition-colors"
+              disabled={loading}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               disabled={exportingPng !== null}
               onClick={() => handleExportDashboardPng("pending")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors disabled:opacity-50"
+              className="border-[#DC5252]/30 bg-[#DC5252]/5 text-[#DC5252] hover:bg-[#DC5252]/10"
             >
               <Download className="w-3.5 h-3.5" />
               {exportingPng === "pending" ? "Rendering..." : "Pending PNG"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               disabled={exportingPng !== null}
               onClick={() => handleExportDashboardPng("collected")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors disabled:opacity-50"
+              className="border-[#16A36A]/30 bg-[#16A36A]/5 text-[#16A36A] hover:bg-[#16A36A]/10"
             >
               <Download className="w-3.5 h-3.5" />
               {exportingPng === "collected" ? "Rendering..." : "Collected PNG"}
-            </button>
+            </Button>
             <a
               href={exportUrl}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#16856B] hover:bg-[#126D58] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              Export Full Report .xlsx
+              Export .xlsx
             </a>
-          </>
+          </div>
         }
       />
 
@@ -388,10 +421,10 @@ export function DashboardClient({
         <button
           type="button"
           onClick={() => setBuildingId("")}
-          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
             buildingId === ""
-              ? "bg-slate-900 text-white shadow-xs"
-              : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+              ? "bg-[#101B2D] text-white"
+              : "border border-[#E5EAF0] bg-white text-[#718096] hover:border-[#64748B]/40 hover:text-[#172033]"
           }`}
         >
           All Buildings ({data.buildings.length})
@@ -403,10 +436,10 @@ export function DashboardClient({
               key={b.id}
               type="button"
               onClick={() => setBuildingId(active ? "" : b.id)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                 active
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                  ? "bg-[#16856B] text-white"
+                  : "border border-[#E5EAF0] bg-white text-[#718096] hover:border-[#16856B]/40 hover:text-[#16856B]"
               }`}
             >
               {b.name}
@@ -415,11 +448,10 @@ export function DashboardClient({
         })}
       </div>
 
-      {/* Hero Executive Cashflow Progress Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-800/80 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-6 text-white shadow-lg">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-teal-500/15 blur-3xl" />
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-5">
+      {/* Executive Cashflow Progress Banner (#101B2D architectural surface) */}
+      <div className="rounded-xl border border-[#1E2E47] bg-[#101B2D] p-5 sm:p-6 text-white shadow-xs">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
             <div className="relative h-24 w-24 shrink-0">
               <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
                 <circle
@@ -427,7 +459,7 @@ export function DashboardClient({
                   cy="50"
                   r={gaugeRadius}
                   fill="none"
-                  stroke="rgba(148, 163, 184, 0.2)"
+                  stroke="#1E2E47"
                   strokeWidth="9"
                 />
                 <circle
@@ -435,7 +467,7 @@ export function DashboardClient({
                   cy="50"
                   r={gaugeRadius}
                   fill="none"
-                  stroke="#14b8a6"
+                  stroke="#16A36A"
                   strokeWidth="9"
                   strokeLinecap="round"
                   strokeDasharray={gaugeCircumference}
@@ -444,40 +476,40 @@ export function DashboardClient({
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-display text-lg font-extrabold tabular-nums text-white">
+                <span className="font-display text-lg font-bold tabular-nums text-white">
                   {heroPct}%
                 </span>
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-teal-300">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-white/65">
                   Collected
                 </span>
               </div>
             </div>
 
             <div className="space-y-2 min-w-0">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#6EE7B7]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#16A36A]" />
                 {buildingId
                   ? data.buildings.find((b) => b.id === buildingId)?.name ?? "Selected Building"
                   : "All 5 Buildings Portfolio"}
               </div>
-              <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-white tabular-nums">
+              <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
                 {formatINR(data.cards.totalCollectedPaise)}{" "}
-                <span className="text-sm font-medium text-slate-400">
+                <span className="text-sm font-medium text-white/60">
                   of {formatINR(data.cards.totalBilledPaise)} billed
                 </span>
               </h2>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/75 tabular-nums">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  <span className="h-2 w-2 rounded-full bg-[#16A36A]" />
                   Collected: {formatINR(data.cards.totalCollectedPaise)}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-teal-400" />
+                  <span className="h-2 w-2 rounded-full bg-[#16856B]" />
                   Confirmed Due: {formatINR(data.cards.confirmedOutstandingPaise)}
                 </span>
                 {data.cards.unreconciledImportedPaise > 0 && (
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                    <span className="h-2 w-2 rounded-full bg-[#E5A13A]" />
                     Awaiting Proof: {formatINR(data.cards.unreconciledImportedPaise)}
                   </span>
                 )}
@@ -485,27 +517,27 @@ export function DashboardClient({
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 lg:min-w-[260px]">
+          <div className="flex flex-col gap-3 lg:min-w-[270px]">
             <div className="space-y-1.5">
-              <div className="flex justify-between text-[11px] font-medium text-slate-300">
+              <div className="flex justify-between text-[11px] font-medium text-white/70">
                 <span>Collection Split</span>
-                <span className="tabular-nums text-teal-300">{heroPct}% realized</span>
+                <span className="tabular-nums text-[#6EE7B7] font-semibold">{heroPct}% realized</span>
               </div>
-              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#1E2E47]">
                 <div
-                  className="bg-emerald-400 transition-all duration-500"
+                  className="bg-[#16A36A] transition-all duration-500"
                   style={{
                     width: `${(data.cards.totalCollectedPaise / billedSplitBase) * 100}%`,
                   }}
                 />
                 <div
-                  className="bg-teal-500 transition-all duration-500"
+                  className="bg-[#16856B] transition-all duration-500"
                   style={{
                     width: `${(data.cards.confirmedOutstandingPaise / billedSplitBase) * 100}%`,
                   }}
                 />
                 <div
-                  className="bg-amber-400 transition-all duration-500"
+                  className="bg-[#E5A13A] transition-all duration-500"
                   style={{
                     width: `${(data.cards.unreconciledImportedPaise / billedSplitBase) * 100}%`,
                   }}
@@ -516,14 +548,14 @@ export function DashboardClient({
             <div className="flex flex-wrap gap-2">
               <Link
                 href="/collect"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors"
+                className="inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 rounded-lg bg-[#16856B] hover:bg-[#126D58] px-3.5 py-2 text-xs font-semibold text-white transition-colors"
               >
                 <IndianRupee className="w-3.5 h-3.5" />
                 Record Collection
               </Link>
               <Link
                 href="/bill"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white transition-colors"
+                className="inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-colors"
               >
                 Generate Bill →
               </Link>
@@ -541,7 +573,7 @@ export function DashboardClient({
             <button
               type="button"
               onClick={clearFilters}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF0] bg-white px-2.5 py-1 text-xs font-semibold text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
             >
               <FilterX className="w-3.5 h-3.5" />
               Reset Filters
@@ -549,7 +581,7 @@ export function DashboardClient({
           ) : null
         }
       >
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div>
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Building
@@ -692,31 +724,31 @@ export function DashboardClient({
           tone="rose"
         />
 
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-          <div className="absolute inset-x-0 top-0 h-1 bg-indigo-600" />
-          <div className="flex items-start justify-between gap-3 pt-1">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <div className="relative overflow-hidden rounded-xl border border-[#E5EAF0] bg-white p-4 shadow-xs">
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-[#64748B]" />
+          <div className="flex items-start justify-between gap-3 pt-0.5">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
                 Portfolio &amp; Review Health
               </p>
-              <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              <p className="mt-1.5 text-xl sm:text-2xl font-bold tracking-tight text-[#172033] tabular-nums">
                 {data.cards.unitsCount} Units
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-[#718096]">
                 {data.cards.vacantUnitsCount} vacant •{" "}
                 <Link
                   href="/import"
-                  className="text-amber-700 font-semibold hover:underline"
+                  className="text-[#E5A13A] font-semibold hover:underline"
                 >
                   {data.cards.reviewBillsCount} review items
                 </Link>
               </p>
             </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#64748B]/10 text-[#64748B]">
               {data.cards.reviewBillsCount > 0 ? (
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
+                <AlertTriangle className="w-4 h-4 text-[#E5A13A]" />
               ) : (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <CheckCircle2 className="w-4 h-4 text-[#16A36A]" />
               )}
             </div>
           </div>
@@ -727,20 +759,20 @@ export function DashboardClient({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <SectionCard
           title="Monthly Billed vs Collected"
-          subtitle="Billed (teal) compared with receipts (emerald)"
+          subtitle="Billed (#16856B) compared with receipts (#16A36A)"
         >
           {data.charts.monthlyChart.length === 0 ? (
-            <p className="text-xs text-slate-500 py-8 text-center">
+            <p className="text-xs text-[#718096] py-8 text-center">
               No billing periods yet.
             </p>
           ) : (
             <div className="space-y-3.5">
-              <div className="flex items-center gap-4 text-[11px] text-slate-500">
+              <div className="flex items-center gap-4 text-[11px] text-[#718096]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-teal-600" /> Billed
+                  <span className="h-2 w-2 rounded-full bg-[#16856B]" /> Billed
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" /> Collected
+                  <span className="h-2 w-2 rounded-full bg-[#16A36A]" /> Collected
                 </span>
               </div>
               {data.charts.monthlyChart.map((m) => {
@@ -750,29 +782,29 @@ export function DashboardClient({
                     : 0;
                 return (
                   <div key={m.month} className="space-y-1.5">
-                    <div className="flex justify-between items-center text-xs font-medium gap-2">
-                      <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+                    <div className="flex flex-wrap justify-between items-center text-xs font-medium gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold text-[#172033]">
                         {formatPeriodLabel(m.month)}
-                        <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                        <span className="rounded bg-[#16A36A]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#16A36A]">
                           {mRate}%
                         </span>
                       </span>
-                      <span className="text-slate-600 tabular-nums">
+                      <span className="text-[#718096] tabular-nums">
                         {formatINR(m.billedPaise)} / {formatINR(m.collectedPaise)}
                       </span>
                     </div>
                     <div className="space-y-1">
-                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-2 rounded-full bg-[#F5F7FA] overflow-hidden">
                         <div
-                          className="h-full bg-teal-600 rounded-full transition-all duration-500"
+                          className="h-full bg-[#16856B] rounded-full transition-all duration-500"
                           style={{
                             width: `${Math.max(2, (m.billedPaise / maxMonthlyVal) * 100)}%`,
                           }}
                         />
                       </div>
-                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-2 rounded-full bg-[#F5F7FA] overflow-hidden">
                         <div
-                          className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                          className="h-full bg-[#16A36A] rounded-full transition-all duration-500"
                           style={{
                             width: `${Math.max(2, (m.collectedPaise / maxMonthlyVal) * 100)}%`,
                           }}
@@ -794,7 +826,7 @@ export function DashboardClient({
               <button
                 type="button"
                 onClick={() => setBuildingId("")}
-                className="text-xs font-semibold text-teal-700 hover:underline"
+                className="text-xs font-semibold text-[#16856B] hover:underline"
               >
                 Clear
               </button>
@@ -811,38 +843,38 @@ export function DashboardClient({
                   key={b.buildingId}
                   type="button"
                   onClick={() => setBuildingId(selected ? "" : b.buildingId)}
-                  className={`w-full text-left p-2.5 rounded-xl border transition-all ${
+                  className={`w-full text-left p-2.5 rounded-lg border transition-colors ${
                     selected
-                      ? "bg-teal-50/70 border-teal-300 shadow-xs"
-                      : "border-transparent hover:bg-slate-50 hover:border-slate-200"
+                      ? "bg-[#16856B]/5 border-[#16856B]/40"
+                      : "border-transparent hover:bg-[#F5F7FA] hover:border-[#E5EAF0]"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                    <span className="flex items-center gap-1.5 text-slate-800">
-                      <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                      {b.buildingName}
-                      <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                  <div className="flex items-center justify-between text-xs font-semibold mb-1.5 gap-2">
+                    <span className="flex items-center gap-1.5 text-[#172033] min-w-0 truncate">
+                      <Building2 className="w-3.5 h-3.5 text-[#718096] shrink-0" />
+                      <span className="truncate">{b.buildingName}</span>
+                      <span className="shrink-0 rounded bg-[#16A36A]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#16A36A]">
                         {b.collectionRatePct}%
                       </span>
                     </span>
-                    <span className="text-slate-800 tabular-nums">
+                    <span className="shrink-0 text-[#172033] tabular-nums">
                       {formatINR(total)}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden flex">
+                  <div className="h-2 rounded-full bg-[#F5F7FA] overflow-hidden flex">
                     <div
-                      className="h-full bg-teal-600"
+                      className="h-full bg-[#16856B]"
                       style={{
                         width: `${(b.confirmedOutstandingPaise / maxBuildingDue) * 100}%`,
                       }}
                     />
                     <div
-                      className="h-full bg-amber-400"
+                      className="h-full bg-[#E5A13A]"
                       style={{
                         width: `${(b.unreconciledImportedPaise / maxBuildingDue) * 100}%`,
                       }}
                     />
-                    {total === 0 && <div className="h-full w-1.5 bg-emerald-500" />}
+                    {total === 0 && <div className="h-full w-1.5 bg-[#16A36A]" />}
                   </div>
                 </button>
               );
@@ -853,7 +885,7 @@ export function DashboardClient({
         <SectionCard
           title="Payment Mode Mix"
           subtitle="Interactive split across collection channels"
-          action={<Wallet className="w-4 h-4 text-teal-600" />}
+          action={<Wallet className="w-4 h-4 text-[#16856B]" />}
         >
           <div className="space-y-4 text-xs">
             <div className="flex items-center justify-center py-1">
@@ -864,7 +896,7 @@ export function DashboardClient({
                     cy="60"
                     r={donutRadius}
                     fill="none"
-                    stroke="#f1f5f9"
+                    stroke="#F5F7FA"
                     strokeWidth="14"
                   />
                   {(() => {
@@ -975,15 +1007,64 @@ export function DashboardClient({
           action={
             <Link
               href="/collect?tab=pending"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-800"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#16856B] hover:text-[#126D58]"
             >
               View All Need to Pay <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           }
         >
-          <div className="overflow-x-auto">
+          {/* Mobile Cards */}
+          <div className="md:hidden divide-y divide-[#E5EAF0]">
+            {data.topOverdueUnits.map((u) => (
+              <div key={u.billId} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      href={`/units/${u.unitId}`}
+                      className="font-semibold text-sm text-[#172033] hover:text-[#16856B]"
+                    >
+                      {u.buildingName} • {u.unitNumber}
+                    </Link>
+                    <p className="text-xs text-[#718096] truncate">
+                      {u.tenantName || u.ownerName || "Unassigned"} • {u.billNumber}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="font-bold text-sm text-[#172033] tabular-nums">
+                      {formatINR(u.totalDuePaise)}
+                    </p>
+                    {u.isOverdue && <StatusBadge label="Overdue" tone="rose" dot />}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[#718096] tabular-nums">
+                  <span>
+                    Maint {formatINR(u.maintenanceDuePaise)} • Elec{" "}
+                    {formatINR(u.electricityDuePaise)}
+                  </span>
+                  <span>Due {u.dueDate ? formatDateIST(u.dueDate) : "—"}</span>
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <Link
+                    href={`/bills/${u.billId}`}
+                    className="flex-1 text-center rounded-lg border border-[#E5EAF0] bg-white py-2 text-xs font-semibold text-[#172033] hover:bg-[#F5F7FA]"
+                  >
+                    View Bill
+                  </Link>
+                  <Link
+                    href={`/collect?buildingId=${u.buildingId}&unitId=${u.unitId}`}
+                    className="flex-1 text-center rounded-lg bg-[#16856B] py-2 text-xs font-semibold text-white hover:bg-[#126D58]"
+                  >
+                    Collect Now
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="bg-[#F5F7FA] border-b border-[#E5EAF0] text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
                 <tr>
                   <th className="px-4 py-3">Building • Unit</th>
                   <th className="px-4 py-3">Tenant / Owner</th>
@@ -995,46 +1076,46 @@ export function DashboardClient({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#E5EAF0]">
                 {data.topOverdueUnits.map((u) => (
-                  <tr key={u.billId} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-4 py-3 font-semibold text-slate-900">
-                      <Link href={`/units/${u.unitId}`} className="hover:text-teal-700">
+                  <tr key={u.billId} className="hover:bg-[#F5F7FA]/80 transition-colors">
+                    <td className="px-4 py-3 font-semibold text-[#172033]">
+                      <Link href={`/units/${u.unitId}`} className="hover:text-[#16856B]">
                         {u.buildingName} • {u.unitNumber}
                       </Link>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-[#718096]">
                       {u.tenantName || u.ownerName || "Unassigned"}
                     </td>
-                    <td className="px-4 py-3 font-mono text-slate-700">{u.billNumber}</td>
+                    <td className="px-4 py-3 font-mono text-[#172033]">{u.billNumber}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-slate-700">
+                        <span className="text-[#172033]">
                           {u.dueDate ? formatDateIST(u.dueDate) : "—"}
                         </span>
                         {u.isOverdue && <StatusBadge label="Overdue" tone="rose" dot />}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                    <td className="px-4 py-3 text-right tabular-nums text-[#718096]">
                       {formatINR(u.maintenanceDuePaise)}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                    <td className="px-4 py-3 text-right tabular-nums text-[#718096]">
                       {formatINR(u.electricityDuePaise)}
                     </td>
-                    <td className="px-4 py-3 text-right font-bold tabular-nums text-slate-900">
+                    <td className="px-4 py-3 text-right font-bold tabular-nums text-[#172033]">
                       {formatINR(u.totalDuePaise)}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-3">
                         <Link
                           href={`/bills/${u.billId}`}
-                          className="text-slate-600 font-semibold hover:text-slate-900"
+                          className="text-[#718096] font-semibold hover:text-[#172033]"
                         >
                           Bill
                         </Link>
                         <Link
                           href={`/collect?buildingId=${u.buildingId}&unitId=${u.unitId}`}
-                          className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-700 font-semibold hover:bg-emerald-100"
+                          className="rounded-lg bg-[#16856B]/10 px-2.5 py-1 text-[#16856B] font-semibold hover:bg-[#16856B]/15"
                         >
                           Collect
                         </Link>
@@ -1048,19 +1129,19 @@ export function DashboardClient({
         </SectionCard>
       )}
 
-      {/* 6 Report Tabs & Table */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <div className="border-b border-slate-200 bg-slate-50/80 px-4 py-3">
+      {/* 6 Report Tabs & Responsive Cards/Tables */}
+      <section className="overflow-hidden rounded-xl border border-[#E5EAF0] bg-white shadow-xs">
+        <div className="border-b border-[#E5EAF0] bg-[#F5F7FA] px-4 py-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {REPORT_TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTab(t.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   activeTab === t.id
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-[#101B2D] text-white"
+                    : "bg-white border border-[#E5EAF0] text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
                 }`}
               >
                 {t.label}
@@ -1069,7 +1150,166 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card Views for 6 Reports (< md) */}
+        <div className="md:hidden divide-y divide-[#E5EAF0]">
+          {activeTab === "building_summary" &&
+            data.reports.buildingSummary.map((r) => (
+              <div key={r.buildingId} className="p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-sm text-[#172033]">{r.buildingName}</span>
+                  <StatusBadge label={`${r.collectionRatePct}% Rate`} tone="emerald" />
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                  <div className="rounded-lg bg-[#F5F7FA] p-2">
+                    <span className="text-[#718096] block">Collected</span>
+                    <span className="font-semibold text-[#16A36A]">
+                      {formatINR(r.maintenanceCollectedPaise + r.electricityCollectedPaise)}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-[#F5F7FA] p-2">
+                    <span className="text-[#718096] block">Confirmed Due</span>
+                    <span className="font-bold text-[#172033]">
+                      {formatINR(r.confirmedOutstandingPaise)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex justify-between text-[11px] text-[#718096] tabular-nums">
+                  <span>{r.billsCount} bills</span>
+                  <span>Unreconciled: {formatINR(r.unreconciledImportedPaise)}</span>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === "outstanding_dues" &&
+            data.reports.outstandingDues.map((r) => (
+              <div key={r.billId} className="p-4 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-[#172033]">
+                      {r.buildingName} • {r.unitNumber}
+                    </p>
+                    <p className="text-[#718096] text-[11px]">
+                      {r.tenantName || r.ownerName || "—"} • {formatPeriodLabel(r.billingPeriod)}
+                    </p>
+                  </div>
+                  <span className="font-bold text-sm text-[#172033] tabular-nums">
+                    {formatINR(r.totalDuePaise)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <StatusBadge
+                    label={r.verificationStatus}
+                    tone={r.verificationStatus === "confirmed" ? "emerald" : "amber"}
+                  />
+                  <Link
+                    href={`/bills/${r.billId}`}
+                    className="font-mono font-semibold text-[#16856B] hover:underline"
+                  >
+                    {r.billNumber} →
+                  </Link>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === "bills_register" &&
+            data.reports.billsRegister.map((r) => (
+              <div key={r.billId} className="p-4 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono font-semibold text-[#172033]">{r.billNumber}</p>
+                    <p className="text-[#718096] text-[11px]">
+                      {r.buildingName} • {r.unitNumber} • {formatPeriodLabel(r.billingPeriod)}
+                    </p>
+                  </div>
+                  <StatusBadge
+                    label={r.status.replace(/_/g, " ")}
+                    tone={
+                      r.status === "paid"
+                        ? "emerald"
+                        : r.status === "voided"
+                          ? "slate"
+                          : r.status === "partially_paid"
+                            ? "amber"
+                            : "teal"
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between tabular-nums text-[11px]">
+                  <span className="text-[#718096]">
+                    Billed {formatINR(r.totalCurrentPaise)} • Paid {formatINR(r.paidPaise)}
+                  </span>
+                  <Link href={`/bills/${r.billId}`} className="font-semibold text-[#16856B]">
+                    Due {formatINR(r.remainingPaise)} →
+                  </Link>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === "daily_collections" &&
+            data.reports.dailyCollections.map((r) => (
+              <div key={r.collectionId} className="p-4 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono font-semibold text-[#172033]">{r.receiptNumber}</p>
+                    <p className="text-[#718096] text-[11px]">
+                      {r.buildingName} • {r.unitNumber} • {formatDateIST(r.collectionDate)}
+                    </p>
+                  </div>
+                  <span className="font-bold text-sm text-[#16A36A] tabular-nums">
+                    {formatINR(r.amountPaise)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[#718096]">
+                  <span className="uppercase">{r.paymentMode}</span>
+                  <span>Collector: {r.collectorName}</span>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === "collector_summary" &&
+            data.reports.collectorSummary.map((r) => (
+              <div key={r.collectorName} className="p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#172033]">{r.collectorName}</span>
+                  <span className="font-bold text-[#172033] tabular-nums">
+                    {formatINR(r.totalPaise)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#718096] tabular-nums">
+                  <span>{r.receiptCount} receipts</span>
+                  <span>Cash {formatINR(r.cashPaise)}</span>
+                  <span>UPI {formatINR(r.upiPaise)}</span>
+                  <span>Bank {formatINR(r.bankTransferPaise)}</span>
+                </div>
+              </div>
+            ))}
+
+          {activeTab === "flat_ledger" &&
+            data.reports.flatLedger.map((r, i) => (
+              <div key={`${r.reference}-${i}`} className="p-4 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-[#172033]">
+                      {r.buildingName} • {r.unitNumber}
+                    </p>
+                    <p className="text-[11px] text-[#718096] font-mono">
+                      {formatDateIST(r.sortDate)} • {r.entryType} • {r.reference}
+                    </p>
+                  </div>
+                  <span className="font-bold text-[#172033] tabular-nums">
+                    Bal {formatINR(r.runningBalancePaise)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[11px] tabular-nums text-[#718096]">
+                  <span>Dr {formatINR(r.debitPaise)}</span>
+                  <span className="text-[#16A36A] font-medium">Cr {formatINR(r.creditPaise)}</span>
+                </div>
+              </div>
+            ))}
+        </div>
+
+        {/* Desktop Table Views (>= md) */}
+        <div className="hidden md:block overflow-x-auto">
           {activeTab === "building_summary" && (
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">

@@ -213,28 +213,27 @@ export function UnitProfileClient({
   return (
     <div className="space-y-6">
       {/* Dark Architectural Hero */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-7 text-white shadow-xl">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-teal-500/15 blur-3xl" />
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-xl border border-[#1E2E47] bg-[#101B2D] p-5 sm:p-6 text-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#6EE7B7]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#16A36A]" />
                 {unit.building?.name}
               </span>
-              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-200">
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/85">
                 {unit.unit_type}
               </span>
               {unit.is_vacant && (
-                <span className="rounded-full bg-amber-500/20 border border-amber-400/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                <span className="rounded-full bg-[#E5A13A]/20 border border-[#E5A13A]/40 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FCD34D]">
                   Vacant
                 </span>
               )}
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
               Unit {unit.unit_number}
             </h1>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-white/70">
               {currentTenant?.contact?.full_name
                 ? `Tenant: ${currentTenant.contact.full_name}`
                 : currentOwner?.contact?.full_name
@@ -247,7 +246,7 @@ export function UnitProfileClient({
             {canEditSetup && (
               <Link
                 href={`/bill?unitId=${unit.id}`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-2.5 text-xs font-bold text-white transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-2 text-xs font-semibold text-white transition-colors"
               >
                 <FileText className="w-3.5 h-3.5" />
                 Generate Bill
@@ -255,7 +254,7 @@ export function UnitProfileClient({
             )}
             <Link
               href={`/collect?buildingId=${unit.building_id}&unitId=${unit.id}`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#16856B] hover:bg-[#126D58] px-4 py-2 text-xs font-semibold text-white transition-colors"
             >
               <IndianRupee className="w-3.5 h-3.5" />
               Collect Payment
@@ -642,9 +641,42 @@ export function UnitProfileClient({
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        {/* Mobile Bills List */}
+        <div className="sm:hidden divide-y divide-[#E5EAF0]">
+          {bills.map((b) => {
+            const rem =
+              Math.max(0, Number(b.maintenance_amount_paise) - Number(b.maintenance_paid_paise)) +
+              Math.max(0, Number(b.electricity_amount_paise) - Number(b.electricity_paid_paise)) +
+              Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
+            return (
+              <div key={b.id} className="py-3 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-[#172033]">{b.bill_number}</span>
+                  <span className="uppercase font-semibold text-[#718096]">
+                    {b.status.replace(/_/g, " ")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[#718096] tabular-nums">
+                  <span>{formatPeriodLabel(b.billing_period)}</span>
+                  <span>
+                    Total <strong className="text-[#172033]">{formatINR(b.total_current_paise)}</strong> • Due{" "}
+                    <strong className={rem > 0 ? "text-[#DC5252]" : "text-[#16A36A]"}>
+                      {formatINR(rem)}
+                    </strong>
+                  </span>
+                </div>
+                <Link href={`/bills/${b.id}`} className="inline-block text-[#16856B] font-semibold">
+                  Open / Share →
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop Bills Table */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="bg-slate-100 text-slate-600 uppercase">
+            <thead className="bg-[#F5F7FA] text-[#718096] uppercase border-b border-[#E5EAF0]">
               <tr>
                 <th className="px-3 py-2">Bill #</th>
                 <th className="px-3 py-2">Period</th>
@@ -656,23 +688,23 @@ export function UnitProfileClient({
                 <th className="px-3 py-2">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#E5EAF0]">
               {bills.map((b) => {
                 const rem =
                   Math.max(0, Number(b.maintenance_amount_paise) - Number(b.maintenance_paid_paise)) +
                   Math.max(0, Number(b.electricity_amount_paise) - Number(b.electricity_paid_paise)) +
                   Math.max(0, Number(b.adjustment_amount_paise) - Number(b.adjustment_paid_paise));
                 return (
-                  <tr key={b.id}>
-                    <td className="px-3 py-2 font-bold">{b.bill_number}</td>
+                  <tr key={b.id} className="hover:bg-[#F5F7FA]/80">
+                    <td className="px-3 py-2 font-mono font-bold text-[#172033]">{b.bill_number}</td>
                     <td className="px-3 py-2">{formatPeriodLabel(b.billing_period)}</td>
                     <td className="px-3 py-2 uppercase">{b.status.replace(/_/g, " ")}</td>
-                    <td className="px-3 py-2 text-right">{formatINR(b.maintenance_amount_paise)}</td>
-                    <td className="px-3 py-2 text-right">{formatINR(b.electricity_amount_paise)}</td>
-                    <td className="px-3 py-2 text-right font-semibold">{formatINR(b.total_current_paise)}</td>
-                    <td className="px-3 py-2 text-right font-bold">{formatINR(rem)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatINR(b.maintenance_amount_paise)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatINR(b.electricity_amount_paise)}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatINR(b.total_current_paise)}</td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums">{formatINR(rem)}</td>
                     <td className="px-3 py-2">
-                      <Link href={`/bills/${b.id}`} className="text-sky-700 font-semibold hover:underline">
+                      <Link href={`/bills/${b.id}`} className="text-[#16856B] font-semibold hover:underline">
                         Open / Share
                       </Link>
                     </td>

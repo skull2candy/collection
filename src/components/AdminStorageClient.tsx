@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  ConfirmDialog,
   EmptyState,
   Modal,
   PageHeader,
@@ -22,6 +23,7 @@ import {
   StatCard,
   StatusBadge,
 } from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
 import type { PaymentScreenshotMeta } from "@/lib/db/screenshotDb";
 import type { AdminStorageOverview } from "@/lib/services/storageService";
 
@@ -75,6 +77,7 @@ export function AdminStorageClient({
     null
   );
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const { pushToast } = useToast();
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -164,7 +167,7 @@ export function AdminStorageClient({
               type="button"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#16856B] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#126D58] disabled:opacity-60"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -470,92 +473,148 @@ export function AdminStorageClient({
                   description="Payment proofs uploaded from Collect Payment will appear here sorted by file size."
                 />
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full min-w-[680px] text-left text-xs">
-                    <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <tr>
-                        <th className="px-4 py-2.5">Receipt</th>
-                        <th className="px-4 py-2.5">Mode</th>
-                        <th className="px-4 py-2.5">File</th>
-                        <th className="px-4 py-2.5">Uploaded</th>
-                        <th className="px-4 py-2.5 text-right">Size</th>
-                        <th className="px-4 py-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {screenshotDb.largestFiles.map((file) => {
-                        const imgUrl = `/api/collections/${file.collectionId}/screenshot?screenshotId=${encodeURIComponent(file.id)}`;
-                        return (
-                          <tr key={file.id} className="hover:bg-slate-50/70">
-                            <td className="px-4 py-3">
-                              <p className="font-semibold text-slate-900">
+                <>
+                  {/* Mobile Screenshot Cards */}
+                  <div className="md:hidden divide-y divide-[#E5EAF0] rounded-xl border border-[#E5EAF0] bg-white">
+                    {screenshotDb.largestFiles.map((file) => {
+                      const imgUrl = `/api/collections/${file.collectionId}/screenshot?screenshotId=${encodeURIComponent(file.id)}`;
+                      return (
+                        <div key={file.id} className="p-3.5 space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-mono font-semibold text-[#172033]">
                                 {file.receiptNumber}
                               </p>
-                              <p className="text-[11px] font-mono text-slate-400">
-                                {file.collectionId.slice(0, 8)}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge
-                                label={formatModeLabel(file.paymentMode)}
-                                tone={modeTone(file.paymentMode)}
-                              />
-                            </td>
-                            <td className="px-4 py-3">
-                              <p className="max-w-[180px] truncate font-medium text-slate-700">
-                                {file.fileName}
-                              </p>
-                              <p className="text-[11px] text-slate-400">
-                                {file.mimeType}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3 text-slate-600">
-                              <p>{file.uploadedByName || "Staff"}</p>
-                              <p className="text-[11px] text-slate-400">
-                                {new Date(file.createdAt).toLocaleDateString("en-IN", {
-                                  day: "2-digit",
-                                  month: "short",
-                                  year: "numeric",
-                                })}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3 text-right font-bold tabular-nums text-slate-900">
+                              <p className="text-[#718096] truncate">{file.fileName}</p>
+                            </div>
+                            <span className="font-bold tabular-nums text-[#172033] shrink-0">
                               {formatBytes(file.sizeBytes)}
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewItem(file)}
-                                  title="Preview screenshot"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  View
-                                </button>
-                                <a
-                                  href={`${imgUrl}&download=1`}
-                                  title="Download screenshot"
-                                  className="inline-flex items-center rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDelete(file)}
-                                  title="Delete screenshot"
-                                  className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <StatusBadge
+                              label={formatModeLabel(file.paymentMode)}
+                              tone={modeTone(file.paymentMode)}
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewItem(file)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF0] px-2.5 py-1 text-[11px] font-semibold text-[#172033]"
+                              >
+                                <Eye className="h-3 w-3" />
+                                View
+                              </button>
+                              <a
+                                href={`${imgUrl}&download=1`}
+                                className="inline-flex items-center rounded-lg border border-[#E5EAF0] p-1 text-[#718096]"
+                                title="Download screenshot"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelete(file)}
+                                className="inline-flex items-center rounded-lg border border-[#DC5252]/30 bg-[#DC5252]/10 p-1 text-[#DC5252]"
+                                title="Delete screenshot"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Screenshot Table */}
+                  <div className="hidden md:block overflow-x-auto rounded-xl border border-[#E5EAF0]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#F5F7FA] text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                        <tr>
+                          <th className="px-4 py-2.5">Receipt</th>
+                          <th className="px-4 py-2.5">Mode</th>
+                          <th className="px-4 py-2.5">File</th>
+                          <th className="px-4 py-2.5">Uploaded</th>
+                          <th className="px-4 py-2.5 text-right">Size</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5EAF0] bg-white">
+                        {screenshotDb.largestFiles.map((file) => {
+                          const imgUrl = `/api/collections/${file.collectionId}/screenshot?screenshotId=${encodeURIComponent(file.id)}`;
+                          return (
+                            <tr key={file.id} className="hover:bg-[#F5F7FA]/80">
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-[#172033]">
+                                  {file.receiptNumber}
+                                </p>
+                                <p className="text-[11px] font-mono text-[#718096]">
+                                  {file.collectionId.slice(0, 8)}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3">
+                                <StatusBadge
+                                  label={formatModeLabel(file.paymentMode)}
+                                  tone={modeTone(file.paymentMode)}
+                                />
+                              </td>
+                              <td className="px-4 py-3">
+                                <p className="max-w-[180px] truncate font-medium text-[#172033]">
+                                  {file.fileName}
+                                </p>
+                                <p className="text-[11px] text-[#718096]">
+                                  {file.mimeType}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3 text-[#718096]">
+                                <p>{file.uploadedByName || "Staff"}</p>
+                                <p className="text-[11px] text-[#718096]/80">
+                                  {new Date(file.createdAt).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })}
+                                </p>
+                              </td>
+                              <td className="px-4 py-3 text-right font-bold tabular-nums text-[#172033]">
+                                {formatBytes(file.sizeBytes)}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewItem(file)}
+                                    title="Preview screenshot"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF0] px-2.5 py-1.5 text-[11px] font-semibold text-[#172033] hover:bg-[#F5F7FA]"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    View
+                                  </button>
+                                  <a
+                                    href={`${imgUrl}&download=1`}
+                                    title="Download screenshot"
+                                    className="inline-flex items-center rounded-lg border border-[#E5EAF0] p-1.5 text-[#718096] hover:bg-[#F5F7FA]"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDelete(file)}
+                                    title="Delete screenshot"
+                                    className="inline-flex items-center rounded-lg border border-[#DC5252]/30 bg-[#DC5252]/10 p-1.5 text-[#DC5252] hover:bg-[#DC5252]/15"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -674,46 +733,22 @@ export function AdminStorageClient({
         </Modal>
       )}
 
-      {/* Admin Delete Confirmation Modal */}
+      {/* Admin Delete Confirmation Dialog */}
       {confirmDelete && (
-        <Modal
+        <ConfirmDialog
           title="Delete Payment Screenshot?"
-          subtitle={`Receipt ${confirmDelete.receiptNumber} (${formatModeLabel(confirmDelete.paymentMode)})`}
-          onClose={() => (deletingId ? null : setConfirmDelete(null))}
-          maxWidth="max-w-md"
-        >
-          <div className="space-y-4 text-sm text-slate-600">
-            <p>
-              This permanently removes{" "}
-              <span className="font-semibold text-slate-900">
-                {confirmDelete.fileName}
-              </span>{" "}
-              ({formatBytes(confirmDelete.sizeBytes)}) from the Screenshot
-              PostgreSQL database. The collection payment and receipt record in
-              Supabase are not modified.
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={Boolean(deletingId)}
-                onClick={() => setConfirmDelete(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(deletingId)}
-                onClick={handleConfirmDelete}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                {deletingId === confirmDelete.id
-                  ? "Deleting..."
-                  : "Permanently Delete"}
-              </button>
-            </div>
-          </div>
-        </Modal>
+          description={`This permanently removes ${confirmDelete.fileName} (${formatBytes(
+            confirmDelete.sizeBytes
+          )}) from Screenshot PostgreSQL for Receipt ${confirmDelete.receiptNumber}. Your Supabase collection & receipt record stays untouched.`}
+          confirmLabel={deletingId === confirmDelete.id ? "Deleting..." : "Permanently Delete"}
+          confirmVariant="danger"
+          busy={Boolean(deletingId)}
+          onConfirm={() => {
+            pushToast({ title: "Deleting screenshot...", tone: "info" });
+            void handleConfirmDelete();
+          }}
+          onCancel={() => (deletingId ? null : setConfirmDelete(null))}
+        />
       )}
     </div>
   );

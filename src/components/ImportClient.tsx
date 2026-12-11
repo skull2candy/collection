@@ -6,10 +6,10 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   Info,
-  Search,
   Upload,
 } from "lucide-react";
-import { PageHeader, SectionCard } from "@/components/ui";
+import { Modal, PageHeader, SectionCard } from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
 import { formatINR } from "@/lib/money";
 import type { ParsedImportEntry, WorkbookImportPreview } from "@/types/domain";
 
@@ -64,6 +64,17 @@ export function ImportClient() {
   const [mapUnitInputs, setMapUnitInputs] = useState<Record<string, string>>({});
   const [mapTypeInputs, setMapTypeInputs] = useState<Record<string, "flat" | "shop" | "combined">>({});
   const [reasonInputs, setReasonInputs] = useState<Record<string, string>>({});
+  const { pushToast } = useToast();
+
+  const currentStage = confirmMessage
+    ? 4
+    : preview
+      ? preview.reconciliation.needsReview > 0
+        ? 3
+        : 2
+      : files && files.length > 0
+        ? 2
+        : 1;
 
   async function refreshReviewQueue() {
     const res = await fetch("/api/import/review");
@@ -201,20 +212,51 @@ export function ImportClient() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Workbook Ingestion"
-        title="Excel Import &amp; Reconciliation"
+        title="Excel Import & Reconciliation"
         description="Supports single-row registers (KAILASHA Nov26) and multi-row invoice blocks (RYHAN SQUARE A/B/C, LONDON HOUSE 3) with idempotent import checks."
         actions={
           <button
             type="button"
             onClick={() => handlePreviewUpload(true)}
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2 transition-colors shadow-xs"
+            className="min-h-9 px-4 py-2 rounded-lg bg-[#16856B] hover:bg-[#126D58] disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2 transition-colors shadow-xs"
           >
             <FileSpreadsheet className="w-4 h-4" />
             {loading ? "Parsing..." : "Load & Preview Attached Nov 2026 Workbooks"}
           </button>
         }
       />
+
+      {/* 4-Stage Import Pipeline Stepper */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {[
+          { step: 1, label: "1. Upload Files" },
+          { step: 2, label: "2. Validate & Preview" },
+          { step: 3, label: "3. Resolve Review Queue" },
+          { step: 4, label: "4. Import Confirmed" },
+        ].map((s) => {
+          const reached = currentStage >= s.step;
+          return (
+            <div
+              key={s.step}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
+                reached
+                  ? "border-[#16856B]/40 bg-[#16856B]/10 text-[#16856B]"
+                  : "border-[#E5EAF0] bg-white text-[#718096]"
+              }`}
+            >
+              <span
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                  reached ? "bg-[#16856B] text-white" : "bg-[#F5F7FA] text-[#718096]"
+                }`}
+              >
+                {s.step}
+              </span>
+              <span className="truncate">{s.label}</span>
+            </div>
+          );
+        })}
+      </div>
 
       <SectionCard
         title="Upload .xlsx Workbooks"
@@ -256,52 +298,54 @@ export function ImportClient() {
       {/* Preview Results */}
       {preview && (
         <div className="space-y-5">
-          <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 text-white rounded-3xl border border-slate-800 p-5 sm:p-6 space-y-4 shadow-xl">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-500/15 blur-3xl" />
-            <div className="relative flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#101B2D] text-white rounded-xl border border-[#1E2E47] p-5 sm:p-6 space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] uppercase tracking-[0.14em] text-teal-300 font-bold">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-[#6EE7B7] font-semibold">
                   Import Preview Reconciliation ({preview.billingPeriod})
                 </p>
-                <h2 className="font-display text-2xl font-extrabold tracking-tight mt-0.5 tabular-nums">
+                <h2 className="font-display text-2xl font-bold tracking-tight mt-0.5 tabular-nums">
                   {preview.reconciliation.totalEntries} Source Entries Parsed
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={handleConfirmImport}
+                onClick={() => {
+                  pushToast({ title: "Starting idempotent import...", tone: "info" });
+                  void handleConfirmImport();
+                }}
                 disabled={confirming}
-                className="px-5 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-sm transition-colors shadow-sm"
+                className="px-5 py-2.5 rounded-lg bg-[#16856B] hover:bg-[#126D58] text-white font-semibold text-sm transition-colors"
               >
                 {confirming ? "Importing..." : "Confirm & Import Idempotently"}
               </button>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-                <p className="text-slate-400">Combined</p>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-3">
+                <p className="text-white/65">Combined</p>
                 <p className="text-lg font-bold tabular-nums">{preview.reconciliation.combined}</p>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-                <p className="text-slate-400">Maint. Only</p>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-3">
+                <p className="text-white/65">Maint. Only</p>
                 <p className="text-lg font-bold tabular-nums">{preview.reconciliation.maintenance_only}</p>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-                <p className="text-slate-400">Elec. Only</p>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-3">
+                <p className="text-white/65">Elec. Only</p>
                 <p className="text-lg font-bold tabular-nums">{preview.reconciliation.electricity_only}</p>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-                <p className="text-slate-400">Waived</p>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-3">
+                <p className="text-white/65">Waived</p>
                 <p className="text-lg font-bold tabular-nums">{preview.reconciliation.waived}</p>
               </div>
-              <div className="bg-amber-500/15 border border-amber-400/30 rounded-xl p-3">
-                <p className="text-amber-200">Needs Review</p>
-                <p className="text-lg font-bold text-amber-300 tabular-nums">
+              <div className="bg-[#E5A13A]/15 border border-[#E5A13A]/35 rounded-lg p-3">
+                <p className="text-[#FCD34D]">Needs Review</p>
+                <p className="text-lg font-bold text-[#FCD34D] tabular-nums">
                   {preview.reconciliation.needsReview}
                 </p>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-                <p className="text-slate-400">Printed Total</p>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-3">
+                <p className="text-white/65">Printed Total</p>
                 <p className="text-base font-bold tabular-nums">
                   {formatINR(preview.reconciliation.totalPrintedPaise)}
                 </p>
@@ -591,37 +635,25 @@ export function ImportClient() {
 
       {/* Source Cell Inspector Modal */}
       {inspectedEntry && (
-        <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Search className="w-4 h-4 text-teal-700" />
-                Source Cell Inspector — {inspectedEntry.clickedRef}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setInspectedEntry(null)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900"
-              >
-                Close
-              </button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Workbook: <strong>{inspectedEntry.entry.sourceFileName}</strong> → Sheet{" "}
-              <strong>{inspectedEntry.entry.sheetName}</strong>
-            </p>
-            <div className="bg-slate-950 text-slate-100 rounded-xl p-3.5 font-mono text-xs overflow-x-auto">
+        <Modal
+          title={`Source Cell Inspector — ${inspectedEntry.clickedRef}`}
+          subtitle={`${inspectedEntry.entry.sourceFileName} → Sheet ${inspectedEntry.entry.sheetName}`}
+          onClose={() => setInspectedEntry(null)}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-4">
+            <div className="bg-[#101B2D] text-white/90 rounded-lg p-3.5 font-mono text-xs overflow-x-auto">
               <pre>{JSON.stringify({ cellRefs: inspectedEntry.entry.cellRefs, raw: inspectedEntry.entry.rawPayload }, null, 2)}</pre>
             </div>
             <div className="space-y-1">
               {inspectedEntry.entry.validationMessages.map((m, i) => (
-                <p key={i} className="text-xs text-slate-700">
+                <p key={i} className="text-xs text-[#172033]">
                   • [{m.code}] {m.message}
                 </p>
               ))}
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

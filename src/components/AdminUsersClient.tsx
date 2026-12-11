@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HardDrive, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
 import {
+  ConfirmDialog,
   PageHeader,
   SectionCard,
   StatCard,
   StatusBadge,
 } from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
 import type { Profile, UserRole } from "@/types/domain";
 
 export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) {
@@ -21,16 +23,37 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
   const [role, setRole] = useState<UserRole>("collector");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    user: Profile;
+    nextRole: UserRole;
+  } | null>(null);
+  const [roleBusy, setRoleBusy] = useState(false);
+  const { pushToast } = useToast();
 
-  async function handleRoleChange(userId: string, nextRole: UserRole) {
-    const res = await fetch("/api/admin/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, role: nextRole }),
-    });
-    if (res.ok) {
-      setUsers(users.map((u) => (u.id === userId ? { ...u, role: nextRole } : u)));
-      router.refresh();
+  async function confirmRoleChange() {
+    if (!pendingRoleChange) return;
+    setRoleBusy(true);
+    const { user, nextRole } = pendingRoleChange;
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, role: nextRole }),
+      });
+      if (res.ok) {
+        setUsers(users.map((u) => (u.id === user.id ? { ...u, role: nextRole } : u)));
+        pushToast({
+          title: `Updated ${user.full_name}'s role`,
+          description: `Now ${nextRole.replace(/_/g, " ")}`,
+          tone: "success",
+        });
+        setPendingRoleChange(null);
+        router.refresh();
+      } else {
+        pushToast({ title: "Role update failed", tone: "error" });
+      }
+    } finally {
+      setRoleBusy(false);
     }
   }
 
@@ -52,6 +75,11 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
     setEmail("");
     setPassword("");
     setFullName("");
+    pushToast({
+      title: `Created staff account`,
+      description: `${fullName} (${role.replace(/_/g, " ")})`,
+      tone: "success",
+    });
     const refreshed = await fetch("/api/admin/users").then((r) => r.json());
     if (refreshed.users) setUsers(refreshed.users);
   }
@@ -149,7 +177,7 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+            className="min-h-10 px-4 py-2 rounded-lg bg-[#16856B] hover:bg-[#126D58] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
           >
             <UserPlus className="w-4 h-4" />
             {saving ? "Adding..." : "Add Staff"}
@@ -159,12 +187,51 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
 
       <SectionCard
         title="Staff Directory"
-        subtitle="Update roles live — changes take effect on the user's next request"
+        subtitle="Update roles live — confirmation dialog protects permission edits"
         noPadding
       >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[540px] text-xs text-left">
-            <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        {/* Mobile Staff Cards */}
+        <div className="md:hidden divide-y divide-[#E5EAF0]">
+          {users.map((u) => (
+            <div key={u.id} className="p-4 space-y-2.5 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm text-[#172033] truncate">{u.full_name}</p>
+                  <p className="text-[#718096] truncate">{u.email}</p>
+                </div>
+                <StatusBadge
+                  label={u.is_active ? "Active" : "Disabled"}
+                  tone={u.is_active ? "emerald" : "slate"}
+                  dot={u.is_active}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
+                  Role
+                </span>
+                <select
+                  value={u.role}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as UserRole;
+                    if (nextRole !== u.role) {
+                      setPendingRoleChange({ user: u, nextRole });
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#E5EAF0] bg-white text-xs font-semibold text-[#172033] focus:outline-none focus:ring-2 focus:ring-[#16856B]"
+                >
+                  <option value="admin">Admin</option>
+                  <option value="billing_staff">Billing Staff</option>
+                  <option value="collector">Collector</option>
+                </select>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Staff Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-[#F5F7FA] border-b border-[#E5EAF0] text-[11px] font-semibold uppercase tracking-wider text-[#718096]">
               <tr>
                 <th className="px-5 py-3">Staff Member</th>
                 <th className="px-5 py-3">Email</th>
@@ -172,18 +239,23 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
                 <th className="px-5 py-3">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#E5EAF0]">
               {users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="px-5 py-3.5 font-semibold text-slate-900">
+                <tr key={u.id} className="hover:bg-[#F5F7FA]/80 transition-colors">
+                  <td className="px-5 py-3.5 font-semibold text-[#172033]">
                     {u.full_name}
                   </td>
-                  <td className="px-5 py-3.5 text-slate-600">{u.email}</td>
+                  <td className="px-5 py-3.5 text-[#718096]">{u.email}</td>
                   <td className="px-5 py-3.5">
                     <select
                       value={u.role}
-                      onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      onChange={(e) => {
+                        const nextRole = e.target.value as UserRole;
+                        if (nextRole !== u.role) {
+                          setPendingRoleChange({ user: u, nextRole });
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E5EAF0] bg-white text-xs font-semibold text-[#172033] focus:outline-none focus:ring-2 focus:ring-[#16856B]"
                     >
                       <option value="admin">Admin</option>
                       <option value="billing_staff">Billing Staff</option>
@@ -203,6 +275,21 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: Profile[] }) 
           </table>
         </div>
       </SectionCard>
+
+      {pendingRoleChange && (
+        <ConfirmDialog
+          title={`Change role for ${pendingRoleChange.user.full_name}?`}
+          description={`Switch ${pendingRoleChange.user.email} from ${pendingRoleChange.user.role.replace(
+            /_/g,
+            " "
+          )} to ${pendingRoleChange.nextRole.replace(/_/g, " ")}. Access changes apply immediately on their next request.`}
+          confirmLabel="Update Role"
+          confirmVariant="primary"
+          busy={roleBusy}
+          onConfirm={() => void confirmRoleChange()}
+          onCancel={() => (roleBusy ? null : setPendingRoleChange(null))}
+        />
+      )}
     </div>
   );
 }

@@ -633,10 +633,10 @@ export function MultiPayPanel({
                     key={g.key}
                     type="button"
                     onClick={() => handleSelectGroup(g.unitIds)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-all border ${
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors border ${
                       isGroupSelected
-                        ? "bg-indigo-600 border-indigo-600 text-white shadow-xs"
-                        : "bg-white border-indigo-200 text-indigo-900 hover:bg-indigo-100/70"
+                        ? "bg-[#16856B] border-[#16856B] text-white"
+                        : "bg-white border-[#E5EAF0] text-[#172033] hover:border-[#16856B]/50 hover:bg-[#16856B]/5"
                     }`}
                   >
                     {g.label} ({g.unitIds.length} units • {formatINR(g.totalDuePaise)})
@@ -719,10 +719,10 @@ export function MultiPayPanel({
                     key={item.unitId}
                     type="button"
                     onClick={() => toggleUnit(item.unitId)}
-                    className={`text-left rounded-xl border p-2.5 transition-all flex items-center justify-between gap-2 ${
+                    className={`text-left rounded-lg border p-2.5 transition-colors flex items-center justify-between gap-2 ${
                       checked
-                        ? "border-teal-600 bg-teal-50/80 ring-1 ring-teal-500/40"
-                        : "border-slate-200 bg-white hover:border-slate-300"
+                        ? "border-[#16856B] bg-[#16856B]/10"
+                        : "border-[#E5EAF0] bg-white hover:border-[#64748B]/40"
                     }`}
                   >
                     <div className="min-w-0">

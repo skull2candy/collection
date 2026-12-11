@@ -132,29 +132,66 @@ export function UnitsDirectoryClient({
         title={`Buildings & Units (${filtered.length})`}
         description="Manage flat & shop profiles, electricity slabs, vacancy status, and owner/tenant WhatsApp contacts."
         actions={
-          canEdit ? (
-            <button
-              type="button"
-              onClick={() => setShowAddUnit(true)}
-              className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Add Unit
-            </button>
-          ) : undefined
+            canEdit ? (
+              <button
+                type="button"
+                onClick={() => setShowAddUnit(true)}
+                className="min-h-9 px-4 py-2 rounded-lg bg-[#16856B] hover:bg-[#126D58] text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                Add Unit
+              </button>
+            ) : undefined
         }
       />
 
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-4">
+      {/* Building Overview Directory Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {buildings.map((b) => {
+          const bUnits = units.filter((u) => u.building_id === b.id);
+          const occCount = bUnits.filter((u) => !u.is_vacant).length;
+          const vacCount = bUnits.filter((u) => u.is_vacant).length;
+          const active = buildingFilter === b.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setBuildingFilter(active ? "all" : b.id)}
+              className={`text-left rounded-xl border p-3.5 transition-colors ${
+                active
+                  ? "border-[#16856B] bg-[#16856B]/5 ring-1 ring-[#16856B]"
+                  : "border-[#E5EAF0] bg-white hover:border-[#64748B]/40"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#16856B]">
+                  {b.code}
+                </span>
+                <span className="text-xs font-bold text-[#172033] tabular-nums">
+                  {bUnits.length} units
+                </span>
+              </div>
+              <p className="mt-1 font-display text-sm font-bold text-[#172033] truncate">
+                {b.name}
+              </p>
+              <p className="mt-1 text-[11px] text-[#718096] tabular-nums">
+                {occCount} occ • {vacCount} vacant
+              </p>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="rounded-xl border border-[#E5EAF0] bg-white p-4 sm:p-5 shadow-xs space-y-4">
         {/* Scrollable Quick Building Chips */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => setBuildingFilter("all")}
-            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               buildingFilter === "all"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                ? "bg-[#101B2D] text-white"
+                : "border border-[#E5EAF0] bg-[#F5F7FA] text-[#718096] hover:border-[#64748B]/40 hover:text-[#172033]"
             }`}
           >
             All ({units.length})
@@ -167,10 +204,10 @@ export function UnitsDirectoryClient({
                 key={b.id}
                 type="button"
                 onClick={() => setBuildingFilter(active ? "all" : b.id)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? "bg-teal-700 text-white shadow-xs"
-                    : "border border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                    ? "bg-[#16856B] text-white"
+                    : "border border-[#E5EAF0] bg-white text-[#718096] hover:border-[#16856B]/40 hover:text-[#16856B]"
                 }`}
               >
                 {b.name} ({count})

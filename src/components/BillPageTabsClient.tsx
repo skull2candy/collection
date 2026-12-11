@@ -36,14 +36,14 @@ export function BillPageTabsClient({
         title={activeTab === "generate" ? "Generate Monthly Bill" : "Generated Bills Register"}
         description="Issue single-tap maintenance & electricity bills, inspect slabs, and share WhatsApp PNG or A4 PDF invoices."
         actions={
-          <div className="rounded-2xl border border-slate-200 bg-white p-1 grid grid-cols-2 gap-1 shadow-xs">
+          <div className="rounded-xl border border-[#E5EAF0] bg-white p-1 grid grid-cols-2 gap-1 shadow-xs">
             <button
               type="button"
               onClick={() => setActiveTab("generate")}
-              className={`py-2 px-3.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                 activeTab === "generate"
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  ? "bg-[#16856B] text-white"
+                  : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
               }`}
             >
               <PlusCircle className="w-3.5 h-3.5" />
@@ -52,10 +52,10 @@ export function BillPageTabsClient({
             <button
               type="button"
               onClick={() => setActiveTab("all")}
-              className={`py-2 px-3.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                 activeTab === "all"
-                  ? "bg-slate-900 text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  ? "bg-[#101B2D] text-white"
+                  : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -63,8 +63,8 @@ export function BillPageTabsClient({
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                   activeTab === "all"
-                    ? "bg-slate-700 text-slate-100"
-                    : "bg-slate-100 text-slate-700"
+                    ? "bg-white/15 text-white"
+                    : "bg-[#F5F7FA] text-[#172033]"
                 }`}
               >
                 {activeCount}

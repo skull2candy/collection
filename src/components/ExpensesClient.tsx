@@ -8,6 +8,8 @@ import {
   Banknote,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   HandCoins,
   Info,
@@ -21,12 +23,14 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  Button,
   EmptyState,
   Modal,
   PageHeader,
   SectionCard,
   StatusBadge,
 } from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
 import { formatDateIST, todayIST } from "@/lib/dates";
 import { formatINR, rupeesToPaise } from "@/lib/money";
 import {
@@ -261,6 +265,14 @@ export function ExpensesClient({
   const [reverseReason, setReverseReason] = useState<string>("");
   const [reversingBusy, setReversingBusy] = useState(false);
 
+  // Expandable itemized bill details
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const { pushToast } = useToast();
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
   // Supabase SQL setup modal
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
@@ -408,9 +420,15 @@ export function ExpensesClient({
         setOverview(data.overview);
       }
       setShowSetupModal(false);
+      const savedLabel = `${entryType === "handover" ? "Cash Handover" : isItemizedMode ? "Supplies Bill" : "Expense"} ${data.entryNumber} saved`;
       setSuccessNotice(
-        `${entryType === "handover" ? "Cash Handover" : isItemizedMode ? "Supplies Bill" : "Expense"} ${data.entryNumber} saved (${formatINR(effectiveAmountPaise)} deducted from Cash Main Balance).`
+        `${savedLabel} (${formatINR(effectiveAmountPaise)} deducted from Cash Main Balance).`
       );
+      pushToast({
+        title: savedLabel,
+        description: `− ${formatINR(effectiveAmountPaise)} from Cash Main Balance`,
+        tone: "success",
+      });
       setAmountInput("");
       setTitle("");
       setRecipientName("");
@@ -450,6 +468,11 @@ export function ExpensesClient({
       if (data.overview) {
         setOverview(data.overview);
       }
+      pushToast({
+        title: `Voided ${reversingEntry.entry_number}`,
+        description: `${formatINR(reversingEntry.amount_paise)} restored to Cash Balance`,
+        tone: "warning",
+      });
       setReversingEntry(null);
       setReverseReason("");
     } catch (err) {
@@ -506,22 +529,23 @@ export function ExpensesClient({
     <div className="space-y-6">
       <PageHeader
         eyebrow="Isolated Cash Book • Off-Dashboard"
-        title="Cash Expenses &amp; Handovers"
+        title="Cash Expenses & Handovers"
         description="Cash payments collected act as your Main Cash Balance. Recording Expenses or Handovers deducts directly from Cash Balance without affecting Billing, Receipts, or Management Dashboard metrics."
         actions={
           <>
             <StatusBadge label="Isolated from Reports" tone="teal" dot />
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:opacity-60"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
               />
               {refreshing ? "Refreshing..." : "Refresh Balance"}
-            </button>
+            </Button>
           </>
         }
       />
@@ -552,23 +576,22 @@ export function ExpensesClient({
         </div>
       )}
 
-      {/* Hero Cash Vault Summary Card */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-800/90 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-7 text-white shadow-xl">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-teal-500/15 blur-3xl" />
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/30 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+      {/* Architectural Cash Vault Summary Card (#101B2D) */}
+      <div className="rounded-xl border border-[#1E2E47] bg-[#101B2D] p-5 sm:p-6 text-white shadow-sm">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2 min-w-0">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#6EE7B7]">
               <Wallet className="w-3 h-3" />
               Available Cash Main Balance
             </div>
             <p
-              className={`font-display text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums ${
-                summary.availableCashBalancePaise < 0 ? "text-rose-300" : "text-white"
+              className={`font-display text-3xl sm:text-4xl font-bold tracking-tight tabular-nums ${
+                summary.availableCashBalancePaise < 0 ? "text-[#FCA5A5]" : "text-white"
               }`}
             >
               {formatINR(summary.availableCashBalancePaise)}
             </p>
-            <p className="text-xs text-slate-300 tabular-nums">
+            <p className="text-xs text-white/70 tabular-nums">
               Cash Collected ({formatINR(summary.cashCollectedPaise)}) − Expenses (
               {formatINR(summary.totalExpensesPaise)}) − Handovers (
               {formatINR(summary.totalHandoversPaise)})
@@ -576,41 +599,41 @@ export function ExpensesClient({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:min-w-[460px]">
-            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-3.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+            <div className="rounded-lg border border-[#16A36A]/35 bg-[#16A36A]/15 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#6EE7B7] flex items-center gap-1">
                 <ArrowDownLeft className="w-3.5 h-3.5" />
                 Cash Inflow (+)
               </p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums mt-1">
+              <p className="font-display text-lg font-bold text-white tabular-nums mt-1">
                 {formatINR(summary.cashCollectedPaise)}
               </p>
-              <p className="text-[11px] text-emerald-200/80 mt-0.5">
+              <p className="text-[11px] text-white/70 mt-0.5">
                 {summary.cashReceiptsCount} cash receipts
               </p>
             </div>
 
-            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-3.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+            <div className="rounded-lg border border-[#E5A13A]/35 bg-[#E5A13A]/15 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#FCD34D] flex items-center gap-1">
                 <ArrowUpRight className="w-3.5 h-3.5" />
                 Expenses (−)
               </p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums mt-1">
+              <p className="font-display text-lg font-bold text-white tabular-nums mt-1">
                 {formatINR(summary.totalExpensesPaise)}
               </p>
-              <p className="text-[11px] text-amber-200/80 mt-0.5">
+              <p className="text-[11px] text-white/70 mt-0.5">
                 {summary.activeExpensesCount} active entries
               </p>
             </div>
 
-            <div className="rounded-2xl border border-indigo-400/25 bg-indigo-500/10 p-3.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1">
+            <div className="rounded-lg border border-white/15 bg-white/5 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-white/80 flex items-center gap-1">
                 <HandCoins className="w-3.5 h-3.5" />
                 Handovers (−)
               </p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums mt-1">
+              <p className="font-display text-lg font-bold text-white tabular-nums mt-1">
                 {formatINR(summary.totalHandoversPaise)}
               </p>
-              <p className="text-[11px] text-indigo-200/80 mt-0.5">
+              <p className="text-[11px] text-white/70 mt-0.5">
                 {summary.activeHandoversCount} handovers
               </p>
             </div>
@@ -618,35 +641,35 @@ export function ExpensesClient({
         </div>
 
         {/* Utilization Progress Bar */}
-        <div className="relative mt-5 pt-4 border-t border-white/10 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+        <div className="mt-5 pt-4 border-t border-white/10 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/70">
             <span>Cash Allocation Breakdown</span>
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                <span className="h-2 w-2 rounded-full bg-[#16A36A]" />
                 In Hand ({Math.round(inHandPct)}%)
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <span className="h-2 w-2 rounded-full bg-[#E5A13A]" />
                 Expenses ({Math.round(expPct)}%)
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-indigo-400" />
+                <span className="h-2 w-2 rounded-full bg-[#64748B]" />
                 Handovers ({Math.round(hndPct)}%)
               </span>
             </div>
           </div>
-          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#1E2E47]">
             <div
-              className="bg-emerald-400 transition-all duration-500"
+              className="bg-[#16A36A] transition-all duration-500"
               style={{ width: `${inHandPct}%` }}
             />
             <div
-              className="bg-amber-400 transition-all duration-500"
+              className="bg-[#E5A13A] transition-all duration-500"
               style={{ width: `${expPct}%` }}
             />
             <div
-              className="bg-indigo-400 transition-all duration-500"
+              className="bg-[#64748B] transition-all duration-500"
               style={{ width: `${hndPct}%` }}
             />
           </div>
@@ -1145,18 +1168,22 @@ export function ExpensesClient({
                   {filteredEntries.map((entry) => {
                     const isHandover = entry.entry_type === "handover";
                     const isVoid = entry.status === "void";
+                    const hasItems =
+                      Array.isArray(entry.line_items) && entry.line_items.length > 0;
+                    const isExpanded = Boolean(expandedIds[entry.id]);
+
                     return (
                       <div
                         key={entry.id}
-                        className={`rounded-2xl border p-4 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        className={`rounded-xl border p-4 transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
                           isVoid
-                            ? "border-slate-200 bg-slate-50/70 opacity-75"
-                            : "border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-sm"
+                            ? "border-[#E5EAF0] bg-[#F5F7FA] opacity-75"
+                            : "border-[#E5EAF0] bg-white hover:border-[#64748B]/40"
                         }`}
                       >
-                        <div className="space-y-1 min-w-0">
+                        <div className="space-y-1.5 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-slate-700">
+                            <span className="font-mono text-xs font-bold text-[#172033]">
                               {entry.entry_number}
                             </span>
                             <StatusBadge
@@ -1165,24 +1192,24 @@ export function ExpensesClient({
                               dot={!isVoid}
                             />
                             {isVoid && <StatusBadge label="VOIDED" tone="rose" />}
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            <span className="rounded bg-[#F5F7FA] border border-[#E5EAF0] px-2 py-0.5 text-[11px] font-medium text-[#718096]">
                               {entry.category}
                             </span>
                             {entry.building?.name && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                              <span className="inline-flex items-center gap-1 rounded bg-[#16856B]/10 px-2 py-0.5 text-[11px] font-semibold text-[#16856B]">
                                 <Building2 className="w-3 h-3" />
                                 {entry.building.name}
                               </span>
                             )}
                           </div>
 
-                          <p className="font-display text-sm font-bold text-slate-900">
+                          <p className="font-display text-sm font-bold text-[#172033]">
                             {entry.title}
                           </p>
 
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-[#718096]">
                             {formatDateIST(entry.entry_date)} • Recorded by{" "}
-                            <strong className="text-slate-700">
+                            <strong className="text-[#172033]">
                               {entry.recorded_by_name}
                             </strong>
                             {entry.recipient_name
@@ -1191,45 +1218,67 @@ export function ExpensesClient({
                           </p>
 
                           {entry.notes && (
-                            <p className="text-[11px] text-slate-500 italic">
+                            <p className="text-[11px] text-[#718096] italic">
                               {entry.notes}
                             </p>
                           )}
-                          {Array.isArray(entry.line_items) && entry.line_items.length > 0 && (
-                            <div className="mt-2 overflow-hidden rounded-xl border border-amber-200/80 bg-amber-50/35">
-                              <table className="w-full text-[11px]">
-                                <thead className="bg-amber-100/60 text-[10px] font-bold uppercase text-amber-900">
-                                  <tr>
-                                    <th className="px-2.5 py-1.5 text-left">Product</th>
-                                    <th className="px-2.5 py-1.5 text-right">Qty</th>
-                                    <th className="px-2.5 py-1.5 text-right">Price</th>
-                                    <th className="px-2.5 py-1.5 text-right">Amount</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-amber-100">
-                                  {entry.line_items.map((item, liIdx) => (
-                                    <tr key={liIdx}>
-                                      <td className="px-2.5 py-1.5 font-semibold text-slate-800">
-                                        {item.productName}
-                                      </td>
-                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
-                                        {item.quantity}
-                                        {item.unit ? ` ${item.unit}` : ""}
-                                      </td>
-                                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
-                                        {formatINR(item.unitPricePaise)}
-                                      </td>
-                                      <td className="px-2.5 py-1.5 text-right font-bold tabular-nums text-slate-900">
-                                        {formatINR(item.amountPaise)}
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+
+                          {hasItems && (
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleExpanded(entry.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#E5A13A]/35 bg-[#E5A13A]/10 px-2.5 py-1 text-[11px] font-semibold text-[#9A6312] hover:bg-[#E5A13A]/15"
+                              >
+                                <ShoppingBag className="w-3 h-3" />
+                                {isExpanded
+                                  ? "Hide itemized bill"
+                                  : `View ${entry.line_items!.length} itemized product${entry.line_items!.length === 1 ? "" : "s"}`}
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              {isExpanded && (
+                                <div className="mt-2 overflow-hidden rounded-lg border border-[#E5A13A]/30 bg-[#FFFDF7]">
+                                  <table className="w-full text-[11px]">
+                                    <thead className="bg-[#E5A13A]/15 text-[10px] font-bold uppercase text-[#9A6312]">
+                                      <tr>
+                                        <th className="px-2.5 py-1.5 text-left">Product</th>
+                                        <th className="px-2.5 py-1.5 text-right">Qty</th>
+                                        <th className="px-2.5 py-1.5 text-right">Price</th>
+                                        <th className="px-2.5 py-1.5 text-right">Amount</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#E5EAF0]">
+                                      {entry.line_items!.map((item, liIdx) => (
+                                        <tr key={liIdx}>
+                                          <td className="px-2.5 py-1.5 font-semibold text-[#172033]">
+                                            {item.productName}
+                                          </td>
+                                          <td className="px-2.5 py-1.5 text-right tabular-nums text-[#718096]">
+                                            {item.quantity}
+                                            {item.unit ? ` ${item.unit}` : ""}
+                                          </td>
+                                          <td className="px-2.5 py-1.5 text-right tabular-nums text-[#718096]">
+                                            {formatINR(item.unitPricePaise)}
+                                          </td>
+                                          <td className="px-2.5 py-1.5 text-right font-bold tabular-nums text-[#172033]">
+                                            {formatINR(item.amountPaise)}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
                             </div>
                           )}
+
                           {isVoid && entry.void_reason && (
-                            <p className="text-[11px] text-rose-700">
+                            <p className="text-[11px] text-[#DC5252]">
                               Void reason: {entry.void_reason}
                             </p>
                           )}
@@ -1237,12 +1286,12 @@ export function ExpensesClient({
 
                         <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                           <p
-                            className={`font-display text-base font-extrabold tabular-nums ${
+                            className={`font-display text-base font-bold tabular-nums ${
                               isVoid
-                                ? "line-through text-slate-400"
+                                ? "line-through text-[#718096]"
                                 : isHandover
-                                  ? "text-indigo-700"
-                                  : "text-amber-700"
+                                  ? "text-[#101B2D]"
+                                  : "text-[#C57D12]"
                             }`}
                           >
                             − {formatINR(entry.amount_paise)}
@@ -1255,7 +1304,7 @@ export function ExpensesClient({
                                 setReversingEntry(entry);
                                 setReverseReason("");
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DC5252]/30 bg-[#DC5252]/5 px-2.5 py-1 text-[11px] font-semibold text-[#DC5252] hover:bg-[#DC5252]/10"
                             >
                               <RotateCcw className="w-3 h-3" />
                               Void
@@ -1277,44 +1326,66 @@ export function ExpensesClient({
             noPadding
           >
             {overview.recentCashReceipts.length === 0 ? (
-              <div className="p-5 text-center text-xs text-slate-500">
+              <div className="p-5 text-center text-xs text-[#718096]">
                 No posted cash collections recorded yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-xs">
-                  <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-2.5">Receipt</th>
-                      <th className="px-4 py-2.5">Building • Unit</th>
-                      <th className="px-4 py-2.5">Date</th>
-                      <th className="px-4 py-2.5">Collector</th>
-                      <th className="px-4 py-2.5 text-right">Cash Inflow</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {overview.recentCashReceipts.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-2.5 font-mono font-semibold text-slate-800">
+              <>
+                <div className="sm:hidden divide-y divide-[#E5EAF0]">
+                  {overview.recentCashReceipts.map((r) => (
+                    <div key={r.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-mono font-semibold text-[#172033]">
                           {r.receipt_number}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-700">
+                        </p>
+                        <p className="text-[#718096] truncate">
                           {r.building?.name ?? "—"} • {r.unit?.unit_number ?? "—"}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-500">
-                          {formatDateIST(r.collection_date)}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-600">
-                          {r.collected_by_name}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-bold tabular-nums text-emerald-700">
-                          + {formatINR(r.amount_paise)}
-                        </td>
+                        </p>
+                        <p className="text-[11px] text-[#718096]">
+                          {formatDateIST(r.collection_date)} • {r.collected_by_name}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-bold tabular-nums text-[#16A36A]">
+                        + {formatINR(r.amount_paise)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F5F7FA] text-[11px] font-semibold uppercase tracking-wider text-[#718096] border-b border-[#E5EAF0]">
+                      <tr>
+                        <th className="px-4 py-2.5">Receipt</th>
+                        <th className="px-4 py-2.5">Building • Unit</th>
+                        <th className="px-4 py-2.5">Date</th>
+                        <th className="px-4 py-2.5">Collector</th>
+                        <th className="px-4 py-2.5 text-right">Cash Inflow</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5EAF0]">
+                      {overview.recentCashReceipts.map((r) => (
+                        <tr key={r.id} className="hover:bg-[#F5F7FA]/80">
+                          <td className="px-4 py-2.5 font-mono font-semibold text-[#172033]">
+                            {r.receipt_number}
+                          </td>
+                          <td className="px-4 py-2.5 text-[#172033]">
+                            {r.building?.name ?? "—"} • {r.unit?.unit_number ?? "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-[#718096]">
+                            {formatDateIST(r.collection_date)}
+                          </td>
+                          <td className="px-4 py-2.5 text-[#718096]">
+                            {r.collected_by_name}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[#16A36A]">
+                            + {formatINR(r.amount_paise)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </SectionCard>
         </div>

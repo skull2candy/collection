@@ -301,10 +301,10 @@ export function BillGeneratorClient({
                   setCurrentReadingInput("");
                   setMeterResetConfirmed(false);
                 }}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? "bg-teal-700 text-white shadow-xs"
-                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-300 hover:text-teal-800"
+                    ? "bg-[#16856B] text-white"
+                    : "border border-[#E5EAF0] bg-[#F5F7FA] text-[#718096] hover:border-[#16856B]/40 hover:text-[#16856B]"
                 }`}
               >
                 {b.name}
@@ -521,59 +521,58 @@ export function BillGeneratorClient({
         )}
       </div>
 
-      {/* Live Calculation Preview Card */}
+      {/* Live Calculation Preview Card (#101B2D flat architectural surface) */}
       {draft && selectedUnit && (
-        <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 text-white p-5 sm:p-6 shadow-xl space-y-4">
-          <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-500/15 blur-3xl" />
-          <div className="relative flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl border border-[#1E2E47] bg-[#101B2D] text-white p-5 sm:p-6 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-teal-300">
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#6EE7B7]">
                 Live Bill Summary
               </p>
-              <h2 className="font-display text-lg font-extrabold tracking-tight text-white mt-0.5">
+              <h2 className="font-display text-lg font-bold tracking-tight text-white mt-0.5">
                 {selectedUnit.building.name} • {selectedUnit.unit_number}
               </h2>
             </div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-teal-500/15 border border-teal-400/30 text-teal-200">
+            <span className="text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full bg-white/10 border border-white/15 text-white/90">
               {draft.classification.replace(/_/g, " ")}
             </span>
           </div>
 
-          <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <p className="text-[11px] text-slate-400 font-medium">Units Consumed</p>
-              <p className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <div className="bg-white/5 border border-white/10 rounded-lg p-3.5">
+              <p className="text-[11px] text-white/65 font-medium">Units Consumed</p>
+              <p className="font-display text-lg font-bold mt-0.5 tabular-nums">
                 {draft.unitsConsumed !== null ? draft.unitsConsumed : "—"}
               </p>
               {draft.freeUnitsApplied > 0 && (
-                <p className="text-[11px] text-emerald-300 mt-0.5">
+                <p className="text-[11px] text-[#6EE7B7] mt-0.5">
                   Free: {draft.freeUnitsApplied} • Chg: {draft.chargeableUnits ?? 0}
                 </p>
               )}
             </div>
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <p className="text-[11px] text-slate-400 font-medium">Electricity</p>
-              <p className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
+            <div className="bg-white/5 border border-white/10 rounded-lg p-3.5">
+              <p className="text-[11px] text-white/65 font-medium">Electricity</p>
+              <p className="font-display text-lg font-bold mt-0.5 tabular-nums">
                 {formatINR(draft.electricityAmountPaise)}
               </p>
             </div>
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <p className="text-[11px] text-slate-400 font-medium">Maintenance</p>
-              <p className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
+            <div className="bg-white/5 border border-white/10 rounded-lg p-3.5">
+              <p className="text-[11px] text-white/65 font-medium">Maintenance</p>
+              <p className="font-display text-lg font-bold mt-0.5 tabular-nums">
                 {formatINR(draft.maintenanceAmountPaise)}
               </p>
             </div>
-            <div className="bg-teal-500/20 border border-teal-400/40 rounded-2xl p-3.5">
-              <p className="text-[11px] text-teal-200 font-semibold">Current Bill Total</p>
-              <p className="font-display text-xl font-extrabold mt-0.5 text-white tabular-nums">
+            <div className="bg-[#16856B]/25 border border-[#16856B]/60 rounded-lg p-3.5">
+              <p className="text-[11px] text-[#6EE7B7] font-semibold">Current Bill Total</p>
+              <p className="font-display text-xl font-bold mt-0.5 text-white tabular-nums">
                 {formatINR(draft.totalCurrentPaise)}
               </p>
             </div>
           </div>
 
           {draft.needsReview && (
-            <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 p-3 text-xs text-amber-200 space-y-1">
-              <div className="font-semibold flex items-center gap-1.5 text-amber-300">
+            <div className="rounded-lg bg-[#E5A13A]/15 border border-[#E5A13A]/40 p-3 text-xs text-[#FCD34D] space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
                 Bill will be flagged for review:
               </div>
@@ -586,7 +585,7 @@ export function BillGeneratorClient({
           <button
             type="submit"
             disabled={submitting || (needsMeterReading && parsedCurrentReading === null)}
-            className="relative w-full py-3.5 rounded-xl bg-gradient-to-r from-teal-400 to-emerald-400 hover:from-teal-300 hover:to-emerald-300 active:scale-[0.99] disabled:opacity-50 text-slate-950 font-bold text-base transition-all flex items-center justify-center gap-2 shadow-md"
+            className="w-full min-h-11 py-3 rounded-lg bg-[#16856B] hover:bg-[#126D58] active:scale-[0.99] disabled:opacity-50 text-white font-semibold text-sm sm:text-base transition-colors flex items-center justify-center gap-2"
           >
             {submitting ? (
               "Generating Bill..."
@@ -598,9 +597,9 @@ export function BillGeneratorClient({
             )}
           </button>
 
-          <p className="text-[11px] text-slate-400 flex items-center gap-1.5 justify-center">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            Enforces 1 regular bill per unit & month — repeat taps open the existing bill.
+          <p className="text-[11px] text-white/65 flex items-center gap-1.5 justify-center">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#16A36A]" />
+            Enforces 1 regular bill per unit &amp; month — repeat taps open the existing bill.
           </p>
         </div>
       )}

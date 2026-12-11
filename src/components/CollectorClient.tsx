@@ -22,7 +22,8 @@ import {
   X,
 } from "lucide-react";
 import { MultiPayPanel } from "@/components/MultiPayPanel";
-import { Modal, PageHeader, StatusBadge } from "@/components/ui";
+import { ConfirmDialog, Modal, PageHeader, StatusBadge } from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
 import { allocateLumpSumFIFO } from "@/lib/collections/multiUnitAllocator";
 import { formatDateIST, formatPeriodLabel, todayIST } from "@/lib/dates";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
@@ -219,6 +220,7 @@ export function CollectorClient({
         .sort((a, b) => compareUnitNumbers(a.unit_number, b.unit_number, activeBuildingName)),
     [units, activeBuildingId, activeBuildingName]
   );
+  const { pushToast } = useToast();
   const [unitId, setUnitId] = usePersistedState(
     "collect_form_unit",
     buildingUnits[0]?.id || "",
@@ -623,6 +625,11 @@ export function CollectorClient({
         screenshots: savedList,
         screenshotWarning: null,
       });
+      pushToast({
+        title: `Receipt ${data.receiptNumber} recorded`,
+        description: `${formatINR(computedAllocations.totalEnteringPaise)} • ${paymentMode.replace(/_/g, " ").toUpperCase()}`,
+        tone: "success",
+      });
       // Pre-fetch full receipt breakdown so Share PNG executes immediately inside tap gesture
       fetch(`/api/receipts/${data.collectionId}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -670,8 +677,10 @@ export function CollectorClient({
     const data = await res.json();
     if (!res.ok) {
       setError(data.error || "Failed to reverse receipt");
+      pushToast({ title: "Receipt reversal failed", description: data.error, tone: "error" });
       return;
     }
+    pushToast({ title: "Receipt reversed", tone: "warning" });
     setReversingId(null);
     setReversalReason("");
     await loadUnitCharges(activeUnitId);
@@ -958,8 +967,8 @@ export function CollectorClient({
           onClick={() => setActiveTab("pending")}
           className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
             activeTab === "pending"
-              ? "bg-slate-900 text-white shadow-xs"
-              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              ? "bg-[#101B2D] text-white"
+              : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
           }`}
         >
           <Users className="w-4 h-4 shrink-0" />
@@ -968,10 +977,10 @@ export function CollectorClient({
         <button
           type="button"
           onClick={() => setActiveTab("collect")}
-          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2.5 px-2 sm:px-3 rounded-lg text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
             activeTab === "collect"
-              ? "bg-emerald-600 text-white shadow-xs"
-              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              ? "bg-[#16856B] text-white"
+              : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
           }`}
         >
           <IndianRupee className="w-4 h-4 shrink-0" />
@@ -980,10 +989,10 @@ export function CollectorClient({
         <button
           type="button"
           onClick={() => setActiveTab("collected")}
-          className={`py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2.5 px-2 sm:px-3 rounded-lg text-[11px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
             activeTab === "collected"
-              ? "bg-teal-700 text-white shadow-xs"
-              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              ? "bg-[#101B2D] text-white"
+              : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
           }`}
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1514,14 +1523,14 @@ export function CollectorClient({
       {activeTab === "collect" && (
         <>
           {/* Single Unit vs Multi-Month / Multi-Unit Switcher */}
-          <div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 gap-1 shadow-xs">
+          <div className="inline-flex flex-wrap rounded-xl border border-[#E5EAF0] bg-white p-1 gap-1 shadow-xs">
             <button
               type="button"
               onClick={() => setCollectMode("single")}
-              className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`rounded-lg px-4 py-2 text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                 collectMode === "single"
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  ? "bg-[#16856B] text-white"
+                  : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
               }`}
             >
               <IndianRupee className="w-3.5 h-3.5" />
@@ -1530,10 +1539,10 @@ export function CollectorClient({
             <button
               type="button"
               onClick={() => setCollectMode("multi")}
-              className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`rounded-lg px-4 py-2 text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                 collectMode === "multi"
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  ? "bg-[#101B2D] text-white"
+                  : "text-[#718096] hover:bg-[#F5F7FA] hover:text-[#172033]"
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -2227,7 +2236,7 @@ export function CollectorClient({
                 computedAllocations.totalEnteringPaise <= 0 ||
                 (supportsPaymentScreenshot(paymentMode) && screenshotFiles.length === 0)
               }
-              className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-base flex items-center justify-center gap-2 transition"
+              className="w-full min-h-11 py-3 rounded-lg bg-[#16856B] hover:bg-[#126D58] disabled:opacity-50 text-white font-semibold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors"
             >
               <IndianRupee className="w-5 h-5" />
               {submitting
@@ -2496,41 +2505,32 @@ export function CollectorClient({
       })()}
 
       {reversingId && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
-            <h3 className="text-base font-bold text-slate-900">Reverse Receipt</h3>
-            <p className="text-xs text-slate-600">
-              Reversing restores the unpaid balance on the linked bill. Enter a mandatory audit reason.
-            </p>
-            <input
-              type="text"
-              value={reversalReason}
-              onChange={(e) => setReversalReason(e.target.value)}
-              placeholder="e.g., Cheque bounced / Wrong unit selected"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setReversingId(null);
-                  setReversalReason("");
-                }}
-                className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => handleReverse(reversingId)}
-                disabled={reversalReason.trim().length < 3}
-                className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold disabled:opacity-50"
-              >
-                Confirm Reversal
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Reverse Receipt"
+          description="Reversing restores the unpaid balance on the linked bill. Enter a mandatory audit reason below."
+          confirmLabel="Confirm Reversal"
+          confirmVariant="danger"
+          onConfirm={() => {
+            if (reversalReason.trim().length >= 3) {
+              void handleReverse(reversingId);
+            }
+          }}
+          onCancel={() => {
+            setReversingId(null);
+            setReversalReason("");
+          }}
+        >
+          <input
+            type="text"
+            value={reversalReason}
+            onChange={(e) => setReversalReason(e.target.value)}
+            placeholder="e.g., Cheque bounced / Wrong unit selected"
+            className="w-full min-h-10 px-3 py-2 rounded-lg border border-[#E5EAF0] text-sm text-[#172033] focus:outline-none focus:ring-2 focus:ring-[#16856B]"
+          />
+          {reversalReason.trim().length < 3 && (
+            <p className="text-[11px] text-[#718096]">Minimum 3 characters required.</p>
+          )}
+        </ConfirmDialog>
       )}
     </div>
   );

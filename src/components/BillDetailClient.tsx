@@ -366,18 +366,17 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
       )}
 
       {/* Bill Hero & Amounts */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm">
-        <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 p-5 sm:p-7 text-white">
-          <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-teal-500/15 blur-3xl" />
-          <div className="relative flex flex-wrap items-start justify-between gap-4">
+      <div className="overflow-hidden rounded-xl border border-[#E5EAF0] bg-white shadow-xs">
+        <div className="bg-[#101B2D] p-5 sm:p-6 text-white">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-300">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6EE7B7]">
                 {bill.building?.name} • {bill.bill_number}
               </p>
-              <h1 className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white mt-1">
+              <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white mt-1">
                 Unit {bill.unit?.unit_number} — {formatPeriodLabel(bill.billing_period)}
               </h1>
-              <p className="text-xs text-slate-300 mt-1">
+              <p className="text-xs text-white/70 mt-1">
                 Issued {formatDateIST(bill.issued_at)} • Due{" "}
                 {bill.due_date ? formatDateIST(bill.due_date) : "On Receipt"}
               </p>
@@ -385,25 +384,25 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
 
             <div className="text-left sm:text-right">
               <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider border ${
                   bill.status === "paid"
-                    ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/30"
+                    ? "bg-[#16A36A]/20 text-[#6EE7B7] border-[#16A36A]/40"
                     : bill.status === "void"
-                      ? "bg-rose-500/20 text-rose-200 border-rose-400/30"
+                      ? "bg-[#DC5252]/20 text-[#FCA5A5] border-[#DC5252]/40"
                       : bill.status === "needs_review"
-                        ? "bg-amber-500/20 text-amber-200 border-amber-400/30"
-                        : "bg-teal-500/20 text-teal-200 border-teal-400/30"
+                        ? "bg-[#E5A13A]/20 text-[#FCD34D] border-[#E5A13A]/40"
+                        : "bg-[#16856B]/20 text-[#6EE7B7] border-[#16856B]/40"
                 }`}
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
                 {bill.status.replace(/_/g, " ")}
               </span>
-              <p className="font-display text-2xl sm:text-3xl font-extrabold text-white mt-2 tabular-nums">
+              <p className="font-display text-2xl sm:text-3xl font-bold text-white mt-2 tabular-nums">
                 {formatINR(bill.total_current_paise)}
               </p>
-              <p className="text-xs text-slate-300 tabular-nums">
+              <p className="text-xs text-white/70 tabular-nums">
                 Remaining:{" "}
-                <strong className={totalRem > 0 ? "text-amber-300" : "text-emerald-300"}>
+                <strong className={totalRem > 0 ? "text-[#FCD34D]" : "text-[#6EE7B7]"}>
                   {formatINR(totalRem)}
                 </strong>
               </p>
@@ -671,7 +670,7 @@ export function BillDetailClient({ bill, banner, canEditBill, isAdmin = false }:
           {totalRem > 0 && bill.status !== "void" && (
             <Link
               href={`/collect?buildingId=${bill.building_id}&unitId=${bill.unit_id}`}
-              className="px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 flex items-center gap-1.5 transition-colors"
+              className="px-4 py-2 rounded-lg bg-[#16856B] text-white text-xs font-semibold hover:bg-[#126D58] flex items-center gap-1.5 transition-colors"
             >
               <IndianRupee className="w-3.5 h-3.5" />
               Collect Payment

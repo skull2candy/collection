@@ -1,38 +1,43 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f8fa;
-  --foreground: #0f172a;
+  --background: #f5f7fa;
+  --foreground: #172033;
   --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --accent: #0f766e;
-  --accent-strong: #115e59;
+  --surface-muted: #f8fafc;
+  --primary-dark: #101b2d;
+  --accent: #16856b;
+  --accent-hover: #126d57;
+  --secondary: #64748b;
+  --success: #16a36a;
+  --warning: #e5a13a;
+  --error: #dc5252;
+  --border-subtle: #e5eaf0;
+  --text-primary: #172033;
+  --text-secondary: #718096;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: var(--font-display), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 html {
   color-scheme: light;
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
   background-color: var(--background);
-  background-image:
-    radial-gradient(ellipse 75% 42% at 50% -10%, rgba(15, 118, 110, 0.06), transparent),
-    radial-gradient(ellipse 50% 35% at 95% 0%, rgba(14, 165, 233, 0.04), transparent);
-  background-attachment: fixed;
-  color: var(--foreground);
+  color: var(--text-primary);
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
 }
 
 a,
@@ -44,8 +49,19 @@ textarea {
   touch-action: manipulation;
 }
 
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .font-display {
-  font-family: var(--font-display), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {
@@ -55,7 +71,7 @@ textarea {
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -66,7 +82,7 @@ textarea {
 @keyframes modalIn {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(8px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -75,14 +91,23 @@ textarea {
 }
 
 .animate-fade-up {
-  animation: fadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-modal-in {
-  animation: modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Hide scrollbars cleanly for horizontal pill scrollers on mobile */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-fade-up,
+  .animate-modal-in {
+    animation: none;
+  }
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -91,7 +116,6 @@ textarea {
   display: none;
 }
 
-/* Subtle custom scrollbars for structured data tables */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -113,6 +137,5 @@ textarea {
 @media print {
   body {
     background: #ffffff;
-    background-image: none;
   }
 }
